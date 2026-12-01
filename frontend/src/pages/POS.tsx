@@ -26,7 +26,7 @@ import { printerService } from "@/api/services/printerService";
 import type { User as AppUser } from "@/types/user.types";
 import { Product, BillItem, Bill, StockWarning } from "@/types/pos";
 import { OrderType } from "@/types/order.types";
-import { printBillNewWindow } from "@/lib/billPrinter";
+import { printBillNewWindow, getValidCustomerPhone } from "@/lib/billPrinter";
 import { printKotSlip } from "@/lib/kotPrinter";
 import { toast } from "sonner";
 import type { MyStockResponse, MyStockTableRow } from "@/types/mystock";
@@ -733,7 +733,7 @@ const POS = () => {
       date: now.toISOString(),
       payment_method: paymentMethod.toUpperCase(),
       customer_name: customerName,
-      customer_phone: customerPhone,
+      customer_phone: getValidCustomerPhone(customerPhone) ?? null,
       customer_type: customerType,
       service_charge_percentage: serviceCharge?.isActive ? Number(serviceCharge.percentage || 0) : 0,
       service_charge_amount: Number(serviceChargeAmount.toFixed(2)),
@@ -780,7 +780,7 @@ const POS = () => {
           total,
           customerName: customerName.trim() || undefined,
           cashierName: currentUser.name,
-          customerPhone,
+          customerPhone: getValidCustomerPhone(customerPhone),
           paymentMethod,
           amountPaid,
           change,

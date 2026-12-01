@@ -56,7 +56,7 @@ import api from "@/api/client";
 import { OrderStatus, OrderType } from "@/types/order.types";
 import type { Order, OrderStatus as OrderStatusType } from "@/types/order.types";
 import type { MyStockResponse, MyStockTableRow } from "@/types/mystock";
-import { printBillNewWindow } from "@/lib/billPrinter";
+import { printBillNewWindow, getValidCustomerPhone } from "@/lib/billPrinter";
 import { printKotSlip } from "@/lib/kotPrinter";
 import type { Bill } from "@/types/pos";
 import { kotService } from "@/api/services/kotService";
@@ -441,7 +441,7 @@ const Orders = () => {
         total: order.total + (order.order_type === "DINE_IN" && serviceCharge?.isActive ? ((Math.max(0, order.subtotal - order.discount) * Number(serviceCharge.percentage || 0)) / 100) : 0),
         customerName: order.customer_name || undefined,
         cashierName: order.cashier_name || currentUser.name,
-        customerPhone: order.customer_phone,
+        customerPhone: getValidCustomerPhone(order.customer_phone),
         tableNumber: order.table_name || undefined,
         orderType: order.order_type === "DINE_IN" ? "dine_in" : "take_away",
         createdAt: new Date(order.createdAt),
@@ -501,7 +501,7 @@ const Orders = () => {
         date: now.toISOString(),
         payment_method: paymentMethod.toUpperCase(),
         customer_name: selectedOrder.customer_name,
-        customer_phone: selectedOrder.customer_phone,
+        customer_phone: getValidCustomerPhone(selectedOrder.customer_phone) ?? null,
         customer_type: selectedOrder.customer_type,
         service_charge_percentage: serviceChargePercentage,
         service_charge_amount: Number(serviceChargeAmount.toFixed(2)),
@@ -564,7 +564,7 @@ const Orders = () => {
         total: totalWithServiceCharge,
         customerName: selectedOrder.customer_name || undefined,
         cashierName: selectedOrder.cashier_name || currentUser.name,
-        customerPhone: selectedOrder.customer_phone,
+        customerPhone: getValidCustomerPhone(selectedOrder.customer_phone),
         paymentMethod,
         amountPaid: paymentMethod === "credit" ? 0 : amountPaid,
         change: Math.max(0, changeWithServiceCharge),

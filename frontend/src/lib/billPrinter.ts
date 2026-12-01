@@ -207,11 +207,20 @@ const BILL_CSS = `
   .no-print button:hover { background: #f0f0f0; }
 `;
 
+/** Returns a trimmed customer phone string if a real number was provided, otherwise undefined. */
+export const getValidCustomerPhone = (phone?: string | null): string | undefined => {
+  const trimmed = phone?.trim();
+  if (!trimmed || trimmed === '0000000000') return undefined;
+  return trimmed;
+};
+
 const buildBillBody = (
   bill: Bill,
   billNo: string | number,
   logoDataUrl: string,
-) => `
+) => {
+  const customerPhone = getValidCustomerPhone(bill.customerPhone);
+  return `
   <div class="header">
     ${logoDataUrl
       ? `<img class="logo-img" src="${logoDataUrl}" alt="Tissa Village Restaurant & Bar" />`
@@ -241,6 +250,11 @@ const buildBillBody = (
   <div class="info-row">
     <span class="info-label">Customer</span>
     <span>${bill.customerName}</span>
+  </div>` : ''}
+  ${customerPhone ? `
+  <div class="info-row">
+    <span class="info-label">Phone</span>
+    <span>${customerPhone}</span>
   </div>` : ''}
   ${bill.cashierName ? `
   <div class="info-row">
@@ -340,6 +354,7 @@ const buildBillBody = (
     <div class="footer-powered">Powered by Wrenix Pvt Ltd &nbsp;|&nbsp; v${pkg.version.replace(/[^0-9.]/g, '')}</div>
   </div>
 `;
+};
 
 export const printBill = async (bill: Bill, _storeName?: string) => {
   const logoDataUrl = await toDataURL(logoUrl);
