@@ -57,8 +57,21 @@ import type { User, Role } from "@/types/user.types";
 // Helper mappers for role/status casing
 const toBackendRole = (role: "admin" | "cashier"): Role =>
   role === "admin" ? "ADMIN" : "CASHIER";
+const toUIRole = (role: Role): "admin" | "cashier" =>
+  role === "ADMIN" ? "admin" : "cashier";
 const toBackendStatus = (status: string | undefined) =>
   status === "active" ? "Active" : status === "inactive" ? "Inactive" : undefined;
+
+const extractApiErrorMessage = (err: unknown, fallback: string): string => {
+  const error = err as { data?: { message?: string; errors?: Array<{ message?: string }> } };
+  const fieldMessages = error?.data?.errors
+    ?.map((item) => item?.message)
+    .filter((msg): msg is string => Boolean(msg));
+  if (fieldMessages && fieldMessages.length > 0) {
+    return fieldMessages.join(", ");
+  }
+  return error?.data?.message ?? fallback;
+};
 
 const Users = () => {
   // Filter and pagination state
@@ -77,8 +90,8 @@ const Users = () => {
     limit: itemsPerPage,
   });
 
-  const [registerUser] = useRegisterMutation();
-  const [updateUser] = useUpdateUserMutation();
+  const [registerUser, { isLoading: isCreating }] = useRegisterMutation();
+  const [updateUser, { isLoading: isUpdating }] = useUpdateUserMutation();
   const [permanentDeleteUser] = usePermanentDeleteUserMutation();
 
   // Memoize users array to prevent useMemo dependency issues
@@ -124,41 +137,74 @@ const Users = () => {
   };
 
   const handleAddUser = async () => {
-    if (!formEmail || !formPassword || !formNic || !formName) {
+    const email = formEmail.trim();
+    const nic = formNic.trim();
+    const name = formName.trim();
+
+    if (!email || !formPassword || !nic || !name) {
       toast.error("Please fill in all required fields");
       return;
     }
+    if (formPassword.length < 6) {
+      toast.error("Password must be at least 6 characters");
+      return;
+    }
+    if (name.length < 2) {
+      toast.error("Name must be at least 2 characters");
+      return;
+    }
+    if (nic.length < 9 || nic.length > 12) {
+      toast.error("NIC must be between 9 and 12 characters");
+      return;
+    }
+
     try {
       await registerUser({
-        email: formEmail,
+        email,
         password: formPassword,
-        name: formName,
-        nic: formNic,
+        name,
+        nic,
         role: toBackendRole(formRole),
       }).unwrap();
       toast.success("User created successfully!");
       setIsAddDialogOpen(false);
       resetForm();
     } catch (e: unknown) {
-      const error = e as { data?: { message?: string } };
-      toast.error(error?.data?.message ?? "Failed to create user");
+      toast.error(extractApiErrorMessage(e, "Failed to create user"));
     }
   };
 
   const handleEditUser = async () => {
     if (!selectedUser) return;
-    if (!formEmail || !formNic || !formName) {
+    const email = formEmail.trim();
+    const nic = formNic.trim();
+    const name = formName.trim();
+
+    if (!email || !nic || !name) {
       toast.error("Please fill in all required fields");
       return;
     }
+    if (formPassword && formPassword.length < 6) {
+      toast.error("Password must be at least 6 characters");
+      return;
+    }
+    if (name.length < 2) {
+      toast.error("Name must be at least 2 characters");
+      return;
+    }
+    if (nic.length < 9 || nic.length > 12) {
+      toast.error("NIC must be between 9 and 12 characters");
+      return;
+    }
+
     try {
       await updateUser({
         id: selectedUser.id,
         data: {
-          email: formEmail,
+          email,
           password: formPassword || undefined,
-          name: formName,
-          nic: formNic,
+          name,
+          nic,
           role: toBackendRole(formRole),
         }
       }).unwrap();
@@ -167,8 +213,7 @@ const Users = () => {
       setSelectedUser(null);
       resetForm();
     } catch (e: unknown) {
-      const error = e as { data?: { message?: string } };
-      toast.error(error?.data?.message ?? "Failed to update user");
+      toast.error(extractApiErrorMessage(e, "Failed to update user"));
     }
   };
 
@@ -653,7 +698,7 @@ const Users = () => {
                 <Input
                   id="password"
                   type={showPassword ? "text" : "password"}
-                  placeholder="Enter password"
+                  placeholder="Minimum 6 characters"
                   value={formPassword}
                   onChange={(e) => setFormPassword(e.target.value)}
                   className="pr-10"
@@ -678,7 +723,7 @@ const Users = () => {
               <Label htmlFor="nic">NIC Number *</Label>
               <Input
                 id="nic"
-                placeholder="Enter NIC number"
+                placeholder="Enter NIC number (9-12 characters)"
                 value={formNic}
                 onChange={(e) => setFormNic(e.target.value)}
               />
@@ -715,7 +760,9 @@ const Users = () => {
             }}>
               Cancel
             </Button>
-            <Button onClick={handleAddUser}>Create User</Button>
+            <Button onClick={handleAddUser} disabled={isCreating}>
+              {isCreating ? "Creating..." : "Create User"}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -820,7 +867,9 @@ const Users = () => {
             }}>
               Cancel
             </Button>
-            <Button onClick={handleEditUser}>Save Changes</Button>
+            <Button onClick={handleEditUser} disabled={isUpdating}>
+              {isUpdating ? "Saving..." : "Save Changes"}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

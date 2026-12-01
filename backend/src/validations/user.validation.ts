@@ -7,10 +7,10 @@ import { Role } from '@prisma/client';
 export const registerUserSchema = z.object({
   email: z
     .string()
-    .min(1, 'Email is required')
-    .email('Invalid email format')
+    .trim()
     .toLowerCase()
-    .trim(),
+    .min(1, 'Email is required')
+    .email('Invalid email format'),
   
   password: z
     .string()
@@ -20,17 +20,17 @@ export const registerUserSchema = z.object({
   
   name: z
     .string()
+    .trim()
     .min(1, 'Name is required')
     .min(2, 'Name must be at least 2 characters')
-    .max(100, 'Name must not exceed 100 characters')
-    .trim(),
+    .max(100, 'Name must not exceed 100 characters'),
   
   nic: z
     .string()
+    .trim()
     .min(1, 'NIC is required')
     .min(9, 'NIC must be at least 9 characters')
-    .max(12, 'NIC must not exceed 12 characters')
-    .trim(),
+    .max(12, 'NIC must not exceed 12 characters'),
   
   role: z
     .nativeEnum(Role)
@@ -44,10 +44,10 @@ export const registerUserSchema = z.object({
 export const loginUserSchema = z.object({
   email: z
     .string()
-    .min(1, 'Email is required')
-    .email('Invalid email format')
+    .trim()
     .toLowerCase()
-    .trim(),
+    .min(1, 'Email is required')
+    .email('Invalid email format'),
   
   password: z
     .string()
@@ -60,9 +60,9 @@ export const loginUserSchema = z.object({
 export const updateUserSchema = z.object({
   email: z
     .string()
-    .email('Invalid email format')
-    .toLowerCase()
     .trim()
+    .toLowerCase()
+    .email('Invalid email format')
     .optional(),
   
   password: z
@@ -73,16 +73,16 @@ export const updateUserSchema = z.object({
   
   name: z
     .string()
+    .trim()
     .min(2, 'Name must be at least 2 characters')
     .max(100, 'Name must not exceed 100 characters')
-    .trim()
     .optional(),
   
   nic: z
     .string()
+    .trim()
     .min(9, 'NIC must be at least 9 characters')
     .max(12, 'NIC must not exceed 12 characters')
-    .trim()
     .optional(),
   
   role: z
