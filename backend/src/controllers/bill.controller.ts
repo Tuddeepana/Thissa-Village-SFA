@@ -41,6 +41,7 @@ export const getById = async (req: Request, res: Response) => {
     dateTime: bill.date,
     PaymentMethod: bill.payment_method,
     customer: bill.customer_name ?? null,
+    customer_phone: bill.customer_phone ?? null,
     creditNote: bill.credit_note ?? null,
     Items: [],
     Subtotal: subtotal,

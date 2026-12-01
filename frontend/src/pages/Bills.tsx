@@ -48,7 +48,7 @@ import { formatSL } from "@/utils/dateUtils";
 import { Bill } from "@/types/pos";
 import api from '@/api/client';
 import { PaymentDialog } from "@/components/pos/PaymentDialog";
-import { printBillNewWindow } from "@/lib/billPrinter";
+import { printBillNewWindow, getValidCustomerPhone } from "@/lib/billPrinter";
 import { STORAGE_KEYS } from "@/utils/constants";
 import LocalLoader from "@/components/common/LocalLoader";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -148,7 +148,7 @@ const Bills = () => {
           discountRate: 0,
           total: Number(b.total || 0),
           customerName: b.customer_name || undefined,
-          customerPhone: undefined,
+          customerPhone: getValidCustomerPhone(b.customer_phone),
           cashierName: b.cashier_name || undefined,
           paymentMethod: (String(b.payment_method || 'other').toLowerCase() as any),
           amountPaid: b.cash_given !== undefined && b.cash_given !== null ? Number(b.cash_given) : Number(b.total || 0),
@@ -248,7 +248,7 @@ const Bills = () => {
           serviceChargeRate: serviceChargeRateNum,
           total: totalNum,
           customerName: detailed.customer_name || detailed.customer || bill.customerName || undefined,
-          customerPhone: detailed.customer_phone ?? undefined,
+          customerPhone: getValidCustomerPhone(detailed.customer_phone),
           cashierName: detailed.cashier_name || bill.cashierName || undefined,
           paymentMethod: paymentMethodLower,
           amountPaid: paymentMethodLower === 'credit'
@@ -452,7 +452,7 @@ const Bills = () => {
             serviceChargeRate: serviceChargeRateNum,
             total: totalNum,
             customerName: detailed.customer_name || detailed.customer || billForPayment.customerName || undefined,
-            customerPhone: detailed.customer_phone ?? undefined,
+            customerPhone: getValidCustomerPhone(detailed.customer_phone),
             cashierName: detailed.cashier_name || billForPayment.cashierName || undefined,
             paymentMethod: paymentMethod, // updated method
             amountPaid: amountPaid,
@@ -730,7 +730,12 @@ const Bills = () => {
                           </div>
                         </TableCell>
                         <TableCell>
-                          {bill.customerName || <span className="text-muted-foreground">Not Provided</span>}
+                          <div>
+                            <div>{bill.customerName || <span className="text-muted-foreground">Not Provided</span>}</div>
+                            {bill.customerPhone && (
+                              <div className="text-xs text-muted-foreground">{bill.customerPhone}</div>
+                            )}
+                          </div>
                         </TableCell>
                         <TableCell>{bill.items.length} items</TableCell>
                         <TableCell className="text-right font-semibold">
@@ -797,6 +802,9 @@ const Bills = () => {
                       <div>
                         <p className="text-muted-foreground text-xs">Customer</p>
                         <p className="font-medium">{bill.customerName || "Not Provided"}</p>
+                        {bill.customerPhone && (
+                          <p className="text-xs text-muted-foreground">{bill.customerPhone}</p>
+                        )}
                       </div>
                       <div>
                         <p className="text-muted-foreground text-xs">Total</p>

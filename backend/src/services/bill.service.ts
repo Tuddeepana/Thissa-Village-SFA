@@ -380,6 +380,7 @@ class BillService {
       date: updated.date instanceof Date ? updated.date.toISOString() : String(updated.date),
       payment_method: updated.payment_method,
       customer_name: updated.customer_name ?? null,
+      customer_phone: updated.customer_phone ?? null,
       total: updated.total !== undefined && updated.total !== null ? String(updated.total) : '0',
       cashier_name: updated.cashier_name,
       item_count: updated.item_count,
