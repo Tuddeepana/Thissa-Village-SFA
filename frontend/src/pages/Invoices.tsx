@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useEffect } from "react";
+import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Plus, FileDown, AlertTriangle } from "lucide-react";
@@ -346,6 +346,8 @@ const Invoices = () => {
     }
   }, [itemsPerPage, filters.invoiceNumber, filters.category, filters.month, filters.year, filters.dateFrom, filters.dateTo]);
 
+  const isInitialMount = useRef(true);
+
   // initial load - only run once on mount
   useEffect(() => {
     fetchInvoices(1, itemsPerPage);
@@ -367,6 +369,10 @@ const Invoices = () => {
   // Reset to page 1 when filters change and re-fetch
   useEffect(() => {
     // Skip on initial mount (handled by initial load effect)
+    if (isInitialMount.current) {
+      isInitialMount.current = false;
+      return;
+    }
     setCurrentPage(1);
     fetchInvoices(1, itemsPerPage);
     // eslint-disable-next-line react-hooks/exhaustive-deps
