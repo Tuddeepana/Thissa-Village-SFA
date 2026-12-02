@@ -101,6 +101,61 @@ export const errorHandler = (
       res.status(404).json(response);
       return;
     }
+
+    // Foreign key constraint violation
+    if (prismaError.code === 'P2003') {
+      const response = createErrorResponse(
+        'Referenced record does not exist',
+        400,
+        undefined,
+        err.stack,
+        req.path
+      );
+
+      res.status(400).json(response);
+      return;
+    }
+
+    // Value too long for column
+    if (prismaError.code === 'P2000') {
+      const response = createErrorResponse(
+        'Input value is too long for database field',
+        400,
+        undefined,
+        err.stack,
+        req.path
+      );
+
+      res.status(400).json(response);
+      return;
+    }
+
+    // Transaction API error / timeout
+    if (prismaError.code === 'P2028') {
+      const response = createErrorResponse(
+        'Database transaction timed out. Please try again.',
+        504,
+        undefined,
+        err.stack,
+        req.path
+      );
+
+      res.status(504).json(response);
+      return;
+    }
+  }
+
+  if (err.name === 'PrismaClientValidationError') {
+    const response = createErrorResponse(
+      'Invalid database query payload',
+      400,
+      undefined,
+      err.stack,
+      req.path
+    );
+
+    res.status(400).json(response);
+    return;
   }
 
   // Handle JWT errors

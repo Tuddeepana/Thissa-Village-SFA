@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -19,7 +19,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { CalendarIcon, Trash2 } from "lucide-react";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
@@ -77,41 +76,66 @@ export function AddInvoiceDialog({ open, onOpenChange, onCreated, onUpdated, inv
   // unit price state (number)
   const [unitPrice, setUnitPrice] = useState<number>(0);
 
-  // Load products from API only when the dialog is open
+  const resetForm = useCallback(() => {
+    setInvoiceNumber("");
+    setDate(new Date());
+    setCustomerName("");
+    setCustomerPhone("");
+    setItems([]);
+    setSelectedProductId("");
+    setBarcode("");
+    setQuantity(1);
+    setDiscountPercent(0);
+    setTaxRate(0);
+    setPaymentMethod('cash');
+    setStatus('pending');
+  }, []);
+
+  // Load all products from API when the dialog is open
   useEffect(() => {
     let mounted = true;
     if (!open) return () => { mounted = false; };
     (async () => {
       try {
-        const res = await productService.list({ page: 1, limit: 100 });
+        const firstPage = await productService.list({ page: 1, limit: 200 });
+        let allProducts = firstPage.items ?? [];
+        if (firstPage.totalPages > 1) {
+          const rest = await Promise.all(
+            Array.from({ length: firstPage.totalPages - 1 }, (_, i) =>
+              productService.list({ page: i + 2, limit: 200 })
+            )
+          );
+          for (const pageRes of rest) {
+            allProducts = allProducts.concat(pageRes.items ?? []);
+          }
+        }
         if (!mounted) return;
-        setFetchedProducts(res.items ?? []);
+        setFetchedProducts(allProducts);
       } catch (err) {
         if (!mounted) return;
         console.error('Failed to fetch products:', err);
-        // Show empty list on error, don't use dummy data
         setFetchedProducts([]);
       }
     })();
     return () => { mounted = false; };
   }, [open]);
 
-  // populate form when invoiceToEdit changes
+  // Populate form when invoiceToEdit changes, or reset when opening fresh
   useEffect(() => {
+    if (!open) return;
     if (invoiceToEdit) {
       setInvoiceNumber(invoiceToEdit.invoiceNumber ?? "");
       setDate(invoiceToEdit.date ?? new Date());
       setCustomerName(invoiceToEdit.customerName ?? "");
       setCustomerPhone(invoiceToEdit.customerPhone ?? "");
-  // invoiceToEdit.discount is stored as amount; convert to percent for UI
-  const invSubtotal = invoiceToEdit.subtotal ?? 0;
-  const invDiscountAmount = invoiceToEdit.discount ?? 0;
-  const computedPercent = invSubtotal > 0 ? (invDiscountAmount / invSubtotal) * 100 : 0;
-  setDiscountPercent(Number.isFinite(computedPercent) ? Number(computedPercent.toFixed(2)) : 0);
+      // invoiceToEdit.discount is stored as amount; convert to percent for UI
+      const invSubtotal = invoiceToEdit.subtotal ?? 0;
+      const invDiscountAmount = invoiceToEdit.discount ?? 0;
+      const computedPercent = invSubtotal > 0 ? (invDiscountAmount / invSubtotal) * 100 : 0;
+      setDiscountPercent(Number.isFinite(computedPercent) ? Number(computedPercent.toFixed(2)) : 0);
       setStatus(invoiceToEdit.status ?? 'pending');
-      // map items
       const mappedItems: ProductItem[] = (invoiceToEdit.items || []).map(i => ({
-        productId: i.productId ?? String(Math.random()),
+        productId: i.productId ?? "",
         productName: i.productName ?? "",
         category: i.category ?? "Uncategorized",
         quantity: i.quantity ?? 0,
@@ -119,11 +143,13 @@ export function AddInvoiceDialog({ open, onOpenChange, onCreated, onUpdated, inv
         total: i.total ?? (i.unitPrice ?? 0) * (i.quantity ?? 0),
       }));
       setItems(mappedItems);
+    } else {
+      resetForm();
     }
-  }, [invoiceToEdit]);
+  }, [invoiceToEdit, open, resetForm]);
 
   // Use only fetched products from API
-  const productOptions = fetchedProducts ?? [];
+  const productOptions = useMemo(() => fetchedProducts ?? [], [fetchedProducts]);
 
   // Handle barcode scanning - find and select product by barcode
   useEffect(() => {
@@ -147,16 +173,16 @@ export function AddInvoiceDialog({ open, onOpenChange, onCreated, onUpdated, inv
     }
   }, [barcode, productOptions, toast]);
 
-  // update unit price when selection changes
+  // Update unit price when selection changes
   const effectiveSelectedProduct = productOptions.find(p => p.id === selectedProductId);
-  useMemo(() => {
+  useEffect(() => {
     if (effectiveSelectedProduct) {
       const cp = Number.parseFloat(String(effectiveSelectedProduct.cost_price ?? effectiveSelectedProduct.selling_price ?? 0));
       setUnitPrice(Number.isNaN(cp) ? 0 : cp);
     } else {
       setUnitPrice(0);
     }
-  }, [selectedProductId, fetchedProducts]);
+  }, [effectiveSelectedProduct]);
 
   const subtotal = useMemo(() => {
     return items.reduce((sum, item) => sum + item.total, 0);
@@ -182,13 +208,16 @@ export function AddInvoiceDialog({ open, onOpenChange, onCreated, onUpdated, inv
       const price = unitPrice;
 
       if (existingItemIndex >= 0) {
-        // Update existing item
-        const updatedItems = [...items];
-        updatedItems[existingItemIndex].quantity += quantity;
-        updatedItems[existingItemIndex].total = updatedItems[existingItemIndex].quantity * updatedItems[existingItemIndex].unitPrice;
-        setItems(updatedItems);
+        setItems(items.map((item, idx) => {
+          if (idx !== existingItemIndex) return item;
+          const nextQty = item.quantity + quantity;
+          return {
+            ...item,
+            quantity: nextQty,
+            total: nextQty * item.unitPrice,
+          };
+        }));
       } else {
-        // Add new item
         const newItem: ProductItem = {
           productId: prod.id,
           productName: prod.name,
@@ -210,44 +239,37 @@ export function AddInvoiceDialog({ open, onOpenChange, onCreated, onUpdated, inv
   };
 
   const handleUpdateItemQuantity = (productId: string, newQuantity: number) => {
-    if (newQuantity <= 0) {
-      handleRemoveItem(productId);
-      return;
-    }
+    const safeQty = Number.isFinite(newQuantity) && newQuantity >= 0 ? Math.floor(newQuantity) : 0;
     setItems(items.map(item => {
       if (item.productId === productId) {
         return {
           ...item,
-          quantity: newQuantity,
-          total: newQuantity * item.unitPrice,
+          quantity: safeQty,
+          total: safeQty * item.unitPrice,
         };
       }
       return item;
     }));
   };
 
-  const resetForm = () => {
-    setInvoiceNumber("");
-    setDate(new Date());
-    setCustomerName("");
-    setCustomerPhone("");
-    setItems([]);
-    setSelectedProductId("");
-    setBarcode("");
-    setQuantity(1);
-    setDiscountPercent(0);
-    setTaxRate(0);
-    setPaymentMethod('cash');
-    setStatus('pending');
-  };
-
   const handleSubmit = async () => {
-    if (!(invoiceNumber.trim() && items.length > 0)) return;
+    const trimmedNumber = invoiceNumber.trim();
+    if (!trimmedNumber || items.length === 0) return;
+
+    const hasInvalidItems = items.some((i) => !i.productId || !Number.isInteger(i.quantity) || i.quantity < 1);
+    if (hasInvalidItems) {
+      toast({
+        title: "Invalid item quantities",
+        description: "Every item must have a valid product and a quantity of at least 1.",
+        variant: "destructive",
+      });
+      return;
+    }
 
     const payload = {
-      in_number: invoiceNumber,
+      in_number: trimmedNumber,
       invoiceDate: date.toISOString(),
-      subtotal: subtotal,
+      subtotal: Number(subtotal.toFixed(2)),
       // Backend expects discount as percentage (0-100)
       discount: discountPercent,
       paid_status: status.toUpperCase() === 'PAID' ? 'PAID' : 'PENDING',
@@ -257,17 +279,17 @@ export function AddInvoiceDialog({ open, onOpenChange, onCreated, onUpdated, inv
     setIsSaving(true);
     try {
       if (invoiceToEdit && (invoiceToEdit.id || invoiceToEdit.invoiceNumber)) {
-        // Try to use id if available, otherwise fall back to invoice number
         const id = invoiceToEdit.id;
         if (id) {
           await api.put(`/invoices/${id}`, payload);
         } else {
-          // fallback endpoint - not ideal, but attempt by invoice number
           await api.put(`/invoices`, { ...payload, in_number: invoiceToEdit.invoiceNumber });
         }
+        toast({ title: "Success", description: "Invoice updated successfully." });
         onUpdated?.();
       } else {
         await api.post('/invoices', payload);
+        toast({ title: "Success", description: "Invoice saved successfully." });
         onCreated?.();
       }
 
@@ -275,30 +297,37 @@ export function AddInvoiceDialog({ open, onOpenChange, onCreated, onUpdated, inv
       onOpenChange(false);
     } catch (err: unknown) {
       console.error('Save invoice failed', err);
-      // Show a friendly message; try to extract message if it's an axios error
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const message = (err as any)?.response?.data?.message ?? 'Failed to save invoice';
-      alert(message);
+      const errData = (err as any)?.response?.data;
+      const validationMsg = Array.isArray(errData?.errors) && errData.errors.length > 0
+        ? errData.errors.map((e: { path?: string; message?: string }) => `${e.path ? `${e.path}: ` : ''}${e.message}`).join(', ')
+        : undefined;
+      const message = validationMsg || errData?.message || 'Failed to save invoice';
+      toast({
+        title: "Failed to save invoice",
+        description: message,
+        variant: "destructive",
+      });
     } finally {
       setIsSaving(false);
     }
   };
 
-  const isValid = invoiceNumber.trim() && items.length > 0;
+  const isValid = invoiceNumber.trim().length > 0 && items.length > 0 && items.every(i => i.productId && i.quantity >= 1);
 
   return (
     <Dialog open={open} onOpenChange={(isOpen) => {
       if (!isOpen) resetForm();
       onOpenChange(isOpen);
     }}>
-      <DialogContent className="sm:max-w-[700px] max-h-[90vh]">
+      <DialogContent className="sm:max-w-[700px] max-h-[90vh] flex flex-col">
         <DialogHeader>
           <DialogTitle>{invoiceToEdit ? 'Edit Invoice' : 'Add New Invoice'}</DialogTitle>
           <DialogDescription>
             {invoiceToEdit ? 'Edit existing invoice and save changes.' : 'Create a new invoice with customer and product details.'}
           </DialogDescription>
         </DialogHeader>
-        <ScrollArea className="max-h-[60vh] pr-4">
+        <div className="flex-1 min-h-0 overflow-y-auto pr-2">
           <div className="grid gap-4 py-4">
             {/* Invoice Details Section */}
             <div className="grid grid-cols-2 gap-4">
@@ -410,14 +439,26 @@ export function AddInvoiceDialog({ open, onOpenChange, onCreated, onUpdated, inv
                     <Input
                       id="quantity"
                       type="number"
-                      value={quantity}
-                      onChange={(e) => setQuantity(Number.parseInt(e.target.value) || 1)}
+                      min={1}
+                      value={quantity === 0 ? "" : quantity}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        if (raw === "") {
+                          setQuantity(0);
+                          return;
+                        }
+                        const parsed = Number.parseInt(raw, 10);
+                        setQuantity(Number.isNaN(parsed) ? 0 : Math.max(0, parsed));
+                      }}
+                      onBlur={() => {
+                        if (quantity < 1) setQuantity(1);
+                      }}
                     />
                   </div>
                   <Button
                     className="mt-6"
                     onClick={handleAddItem}
-                    disabled={isSaving}
+                    disabled={isSaving || quantity < 1}
                   >
                     Add Item
                   </Button>
@@ -427,50 +468,64 @@ export function AddInvoiceDialog({ open, onOpenChange, onCreated, onUpdated, inv
 
             {/* Items Table Section */}
             <div className="grid gap-4">
-              <Label>Items</Label>
-              <table className="table-auto w-full">
-                <thead>
-                  <tr>
-                    <th className="px-4 py-2">Product</th>
-                    <th className="px-4 py-2">Category</th>
-                    <th className="px-4 py-2">Quantity</th>
-                    <th className="px-4 py-2">Unit Price</th>
-                    <th className="px-4 py-2">Total</th>
-                    <th className="px-4 py-2">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.map((item) => (
-                    <tr key={item.productId}>
-                      <td className="border px-4 py-2">{item.productName}</td>
-                      <td className="border px-4 py-2">{item.category}</td>
-                      <td className="border px-4 py-2">
-                        <Input
-                          type="number"
-                          value={item.quantity}
-                          onChange={(e) => handleUpdateItemQuantity(item.productId, Number.parseInt(e.target.value) || 0)}
-                        />
-                      </td>
-                      <td className="border px-4 py-2">{item.unitPrice}</td>
-                      <td className="border px-4 py-2">{item.total}</td>
-                      <td className="border px-4 py-2">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => handleRemoveItem(item.productId)}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </td>
+              <Label>Items ({items.length})</Label>
+              <div className="overflow-x-auto">
+                <table className="table-auto w-full">
+                  <thead>
+                    <tr>
+                      <th className="px-4 py-2">Product</th>
+                      <th className="px-4 py-2">Category</th>
+                      <th className="px-4 py-2">Quantity</th>
+                      <th className="px-4 py-2">Unit Price</th>
+                      <th className="px-4 py-2">Total</th>
+                      <th className="px-4 py-2">Actions</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {items.map((item) => (
+                      <tr key={item.productId}>
+                        <td className="border px-4 py-2">{item.productName}</td>
+                        <td className="border px-4 py-2">{item.category}</td>
+                        <td className="border px-4 py-2">
+                          <Input
+                            type="number"
+                            min={1}
+                            value={item.quantity === 0 ? "" : item.quantity}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              if (raw === "") {
+                                handleUpdateItemQuantity(item.productId, 0);
+                                return;
+                              }
+                              const parsed = Number.parseInt(raw, 10);
+                              handleUpdateItemQuantity(item.productId, Number.isNaN(parsed) ? 0 : parsed);
+                            }}
+                            onBlur={() => {
+                              if (item.quantity < 1) handleUpdateItemQuantity(item.productId, 1);
+                            }}
+                          />
+                        </td>
+                        <td className="border px-4 py-2">{item.unitPrice}</td>
+                        <td className="border px-4 py-2">{item.total}</td>
+                        <td className="border px-4 py-2">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => handleRemoveItem(item.productId)}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
-        </ScrollArea>
+        </div>
         {/* Summary */}
-        <div className="px-4 pt-4">
+        <div className="px-4 pt-4 border-t">
           <div className="flex justify-end">
             <div className="w-full max-w-sm">
               <div className="flex justify-between">

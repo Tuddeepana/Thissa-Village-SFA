@@ -17,80 +17,80 @@ function placeholderBillNumber(): string {
 class BillService {
   async createBill(input: BillCreateInput): Promise<BillDTO> {
     // Create first to obtain bill_seq, then update bill_number derived from it.
-    const bill = await (prisma as any).$transaction(async (tx: any) => {
-      const created = await tx.bill.create({
-        data: {
-          bill_number: input.bill_number ?? placeholderBillNumber(),
-          date: new Date(input.date as any),
-          payment_method: input.payment_method,
-          customer_name: input.customer_name ?? null,
-          total: (typeof input.total === 'number' ? input.total : Number(input.total)).toFixed(2),
-          cashier_name: input.cashier_name,
-          item_count: input.item_count,
-          credit_note: input.credit_note ?? null,
-          cash_given: (typeof input.cash_given === 'number' ? input.cash_given : Number(input.cash_given)).toFixed(2),
-          balance_given: (typeof input.balance_given === 'number' ? input.balance_given : Number(input.balance_given)).toFixed(2),
-          tax: input.tax !== undefined && input.tax !== null ? (typeof input.tax === 'number' ? input.tax : Number(input.tax)).toFixed(2) : null,
-        },
-      });
-
-      // Always normalize to formatted bill number when client didn't specify bill_number.
-      if (!input.bill_number) {
-        return await tx.bill.update({
-          where: { id: created.id },
-          data: { bill_number: formatBillNumber(created.bill_seq) },
+    const bill = await (prisma as any).$transaction(
+      async (tx: any) => {
+        const created = await tx.bill.create({
+          data: {
+            bill_number: input.bill_number ?? placeholderBillNumber(),
+            date: new Date(input.date as any),
+            payment_method: input.payment_method,
+            customer_name: input.customer_name ?? null,
+            total: (typeof input.total === 'number' ? input.total : Number(input.total)).toFixed(2),
+            cashier_name: input.cashier_name,
+            item_count: input.item_count,
+            credit_note: input.credit_note ?? null,
+            cash_given: (typeof input.cash_given === 'number' ? input.cash_given : Number(input.cash_given)).toFixed(2),
+            balance_given: (typeof input.balance_given === 'number' ? input.balance_given : Number(input.balance_given)).toFixed(2),
+            tax: input.tax !== undefined && input.tax !== null ? (typeof input.tax === 'number' ? input.tax : Number(input.tax)).toFixed(2) : null,
+          },
         });
-      }
 
-      return created;
-    });
+        // Always normalize to formatted bill number when client didn't specify bill_number.
+        if (!input.bill_number) {
+          return await tx.bill.update({
+            where: { id: created.id },
+            data: { bill_number: formatBillNumber(created.bill_seq) },
+          });
+        }
+
+        return created;
+      },
+      { maxWait: 10000, timeout: 30000 }
+    );
     return bill as BillDTO;
   }
 
   async createBillWithItems(input: BillCreateWithItemsInput): Promise<{ bill: BillDTO; inventory: InventoryDTO[] }> {
-    const result = await (prisma as any).$transaction(async (tx: any) => {
-      const createdBill = await tx.bill.create({
-        data: {
-          bill_number: input.bill_number ?? placeholderBillNumber(),
-          date: new Date(input.date as any),
-          payment_method: input.payment_method,
-          customer_name: input.customer_name ?? null,
-          total: (typeof input.total === 'number' ? input.total : Number(input.total)).toFixed(2),
-          cashier_name: input.cashier_name,
-          item_count: input.item_count,
-          credit_note: input.credit_note ?? null,
-          cash_given: (typeof input.cash_given === 'number' ? input.cash_given : Number(input.cash_given)).toFixed(2),
-          balance_given: (typeof input.balance_given === 'number' ? input.balance_given : Number(input.balance_given)).toFixed(2),
-          tax: input.tax !== undefined && input.tax !== null ? (typeof input.tax === 'number' ? input.tax : Number(input.tax)).toFixed(2) : null,
-        },
-      });
+    const result = await (prisma as any).$transaction(
+      async (tx: any) => {
+        const createdBill = await tx.bill.create({
+          data: {
+            bill_number: input.bill_number ?? placeholderBillNumber(),
+            date: new Date(input.date as any),
+            payment_method: input.payment_method,
+            customer_name: input.customer_name ?? null,
+            total: (typeof input.total === 'number' ? input.total : Number(input.total)).toFixed(2),
+            cashier_name: input.cashier_name,
+            item_count: input.item_count,
+            credit_note: input.credit_note ?? null,
+            cash_given: (typeof input.cash_given === 'number' ? input.cash_given : Number(input.cash_given)).toFixed(2),
+            balance_given: (typeof input.balance_given === 'number' ? input.balance_given : Number(input.balance_given)).toFixed(2),
+            tax: input.tax !== undefined && input.tax !== null ? (typeof input.tax === 'number' ? input.tax : Number(input.tax)).toFixed(2) : null,
+          },
+        });
 
-      // Fill in the formatted bill_number once we have bill_seq.
-      const billWithNumber = (!input.bill_number)
-        ? await tx.bill.update({
-            where: { id: createdBill.id },
-            data: { bill_number: formatBillNumber(createdBill.bill_seq) },
-          })
-        : createdBill;
+        // Fill in the formatted bill_number once we have bill_seq.
+        const billWithNumber = (!input.bill_number)
+          ? await tx.bill.update({
+              where: { id: createdBill.id },
+              data: { bill_number: formatBillNumber(createdBill.bill_seq) },
+            })
+          : createdBill;
 
-      const inventoryRecords: InventoryDTO[] = [];
-
-      for (const item of input.items) {
-        // Ensure negative quantity for outgoing stock
-        const qty = item.quantityMoved > 0 ? -Math.abs(item.quantityMoved) : item.quantityMoved;
-        const rec = await inventoryService.createMovement(
-          {
+        const inventoryRecords = await inventoryService.createMovementsBatch(
+          input.items.map((item) => ({
             productId: item.productId,
             billId: billWithNumber.id,
-            quantity_moved: qty,
-          },
+            // Ensure negative quantity for outgoing stock
+            quantity_moved: item.quantityMoved > 0 ? -Math.abs(item.quantityMoved) : item.quantityMoved,
+          })),
           tx
         );
-        inventoryRecords.push(rec);
-      }
 
-      return { bill: billWithNumber as BillDTO, inventory: inventoryRecords };
-    });
+        return { bill: billWithNumber as BillDTO, inventory: inventoryRecords };
+      },
+      { maxWait: 10000, timeout: 30000 }
+    );
 
     return result;
   }

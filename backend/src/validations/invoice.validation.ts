@@ -6,7 +6,7 @@ export const createInvoiceSchema = z.object({
 });
 
 export const updateInvoiceSchema = z.object({
-  in_number: z.string().min(1).optional(),
+  in_number: z.string().trim().min(1).optional(),
   invoiceDate: z
     .preprocess((val) => (typeof val === 'string' ? new Date(val) : val), z.date())
     .optional(),
@@ -14,6 +14,15 @@ export const updateInvoiceSchema = z.object({
   // Discount is provided as a percentage (0-100)
   discount: z.coerce.number().min(0).max(100).optional(),
   paid_status: z.enum(['PAID', 'PENDING']).optional(),
+  items: z
+    .array(
+      z.object({
+        productId: z.string().uuid(),
+        quantityMoved: z.coerce.number().int().positive(),
+      })
+    )
+    .min(1)
+    .optional(),
 });
 
 export const invoiceQuerySchema = z.object({
@@ -34,7 +43,7 @@ export const invoiceQuerySchema = z.object({
 });
 
 export const createInvoiceWithItemsSchema = z.object({
-  in_number: z.string().min(1),
+  in_number: z.string().trim().min(1),
   invoiceDate: z.preprocess((val) => (typeof val === 'string' ? new Date(val) : val), z.date()),
   // frontend must provide subtotal (sum of item unit price * qty)
   subtotal: z.coerce.number().nonnegative(),
@@ -45,7 +54,7 @@ export const createInvoiceWithItemsSchema = z.object({
     .array(
       z.object({
         productId: z.string().uuid(),
-        quantityMoved: z.coerce.number().int(),
+        quantityMoved: z.coerce.number().int().positive(),
       })
     )
     .min(1),

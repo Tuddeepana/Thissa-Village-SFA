@@ -23,6 +23,7 @@ export type InvoiceUpdateInput = Partial<{
   subtotal: number | string;
   discount: number | string;
   paid_status: 'PAID' | 'PENDING';
+  items: InvoiceItemInput[];
 }>;
 
 export type InvoiceListQuery = {
