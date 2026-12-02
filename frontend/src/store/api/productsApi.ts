@@ -1,10 +1,10 @@
 import { apiSlice } from './apiSlice';
+import { normalizePaginatedResponse } from '@/utils/pagination';
 import type {
   Product,
   CreateProductPayload,
   UpdateProductPayload,
   ProductListQuery,
-  PaginatedResult
 } from '@/types/product.types';
 
 export const productsApiSlice = apiSlice.injectEndpoints({
@@ -21,20 +21,8 @@ export const productsApiSlice = apiSlice.injectEndpoints({
         params,
       }),
       providesTags: ['Product'],
-      transformResponse: (response: any) => {
-        const payload = response?.data || response;
-        const items: Product[] = Array.isArray(payload)
-          ? payload
-          : (payload?.items ?? payload?.data ?? []);
-
-        return {
-          items,
-          page: payload?.page ?? 1,
-          limit: payload?.limit ?? (items.length || 10),
-          total: payload?.total ?? items.length,
-          totalPages: payload?.totalPages ?? Math.max(1, Math.ceil((payload?.total || items.length) / (payload?.limit || 10)))
-        };
-      },
+      transformResponse: (response: unknown, _meta, arg = {}) =>
+        normalizePaginatedResponse<Product>(response, arg),
     }),
 
     getProductById: builder.query<Product, string>({

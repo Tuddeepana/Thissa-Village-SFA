@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -39,32 +39,48 @@ const Products = () => {
     // Local state for pagination and filters
     const [page, setPage] = useState(1);
     const [search, setSearch] = useState("");
+    const [debouncedSearch, setDebouncedSearch] = useState("");
     const [selectedCategory, setSelectedCategory] = useState("");
     const limit = 10;
+
+    useEffect(() => {
+        const trimmed = search.trim();
+        const timer = setTimeout(() => {
+            setDebouncedSearch((prev) => {
+                if (prev !== trimmed) {
+                    setPage(1);
+                }
+                return trimmed;
+            });
+        }, 300);
+        return () => clearTimeout(timer);
+    }, [search]);
 
     // RTK Query hooks
     const {
         data: productsData,
         isLoading: productsLoading,
+        isFetching: productsFetching,
+        isError: productsError,
+        error: productsQueryError,
         refetch: refetchProducts
     } = useGetProductsQuery({
         page,
         limit,
-        search: search || undefined,
+        search: debouncedSearch || undefined,
         categoryId: selectedCategory || undefined
     });
 
     const {
         data: categoriesData,
-        isLoading: categoriesLoading
-    } = useGetCategoriesQuery({});
+    } = useGetCategoriesQuery({ limit: 1000 });
 
     const [createProduct, { isLoading: isCreating }] = useCreateProductMutation();
     const [updateProduct] = useUpdateProductMutation();
     const [deleteProduct] = useDeleteProductMutation();
 
     const products = productsData?.items ?? [];
-    const categories = categoriesData?.items ?? [];
+    const categories = useMemo(() => categoriesData?.items ?? [], [categoriesData?.items]);
     const categoryNameById = useMemo(() => {
         const map: Record<string, string> = {};
         categories.forEach(c => { if (c.id) map[c.id] = c.name; });
@@ -74,6 +90,13 @@ const Products = () => {
     // Derived pagination values
     const totalPages = productsData?.totalPages ?? 1;
     const total = productsData?.total ?? 0;
+
+    // Keep current page within valid bounds when totalPages shrinks (e.g. deleting last item on final page)
+    useEffect(() => {
+        if (productsData && page > productsData.totalPages) {
+            setPage(productsData.totalPages);
+        }
+    }, [productsData, page]);
 
     const [open, setOpen] = useState(false);
 
@@ -154,7 +177,7 @@ const Products = () => {
                     selling_price: Number.isNaN(sellingPriceNum) ? undefined : sellingPriceNum.toFixed(2),
                     litres: litresStr,
                     bottle_volume,
-                    barcode: editingBarcode || null,
+                    barcode: editingBarcode.trim() || null,
                 }
             }).unwrap();
             toast({ title: "Updated", description: "Product details updated" });
@@ -214,7 +237,7 @@ const Products = () => {
                 low_stock: Number.isNaN(alertLevel) ? 0 : alertLevel,
                 bottle_volume,
                 categoryId: newCategory,
-                barcode: newBarcode || null,
+                barcode: newBarcode.trim() || null,
             }).unwrap();
             toast({ title: "Added", description: "Product added successfully" });
             resetForm();
@@ -354,11 +377,10 @@ const Products = () => {
                             <Label htmlFor="search" className="sr-only">Search</Label>
                             <Input
                                 id="search"
-                                placeholder="Search by product name..."
+                                placeholder="Search by product name or barcode..."
                                 value={search}
                                 onChange={(e) => {
                                     setSearch(e.target.value);
-                                    setPage(1);
                                 }}
                             />
                         </div>
@@ -387,6 +409,7 @@ const Products = () => {
                                 variant="outline" 
                                 onClick={() => {
                                     setSearch("");
+                                    setDebouncedSearch("");
                                     setSelectedCategory("");
                                     setPage(1);
                                 }}
@@ -424,8 +447,21 @@ const Products = () => {
                             </TableRow>
                         </TableHeader>
                         <TableBody>
-                            {productsLoading ? (
+                            {productsLoading || (productsFetching && editingId === null) ? (
                                 <TableLoadingState colSpan={8} message="Loading products..." />
+                            ) : productsError ? (
+                                <TableRow>
+                                    <TableCell colSpan={8} className="text-center py-8">
+                                        <div className="flex flex-col items-center gap-3 text-muted-foreground">
+                                            <p className="text-sm text-destructive">
+                                                {(productsQueryError as { data?: { message?: string } })?.data?.message ?? "Failed to load products"}
+                                            </p>
+                                            <Button variant="outline" size="sm" onClick={() => refetchProducts()}>
+                                                Retry
+                                            </Button>
+                                        </div>
+                                    </TableCell>
+                                </TableRow>
                             ) : products.length === 0 ? (
                                 <TableRow>
                                     <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
@@ -436,7 +472,7 @@ const Products = () => {
                             products.map((product) => (
                                 <TableRow key={product.id}>
                                     <TableCell className="font-medium">{product.name}</TableCell>
-                                    <TableCell>{categoryNameById[product.categoryId] ?? "-"}</TableCell>
+                                    <TableCell>{product.categoryName ?? categoryNameById[product.categoryId] ?? "-"}</TableCell>
                                     <TableCell>
                                         {editingId === product.id ? (
                                             <Input
@@ -544,14 +580,17 @@ const Products = () => {
                     {totalPages > 1 && (
                         <div className="flex items-center justify-between gap-3 mt-4">
                             <div className="text-xs md:text-sm text-muted-foreground">
-                                Showing {(page - 1) * limit + 1} to {Math.min(page * limit, total)} of {total} products
+                                Showing {total === 0 ? 0 : (page - 1) * limit + 1} to {Math.min(page * limit, total)} of {total} products
                             </div>
                             <div className="flex items-center gap-2">
                                 <Button
                                     variant="outline"
                                     size="sm"
-                                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                                    disabled={productsLoading || page === 1}
+                                    onClick={() => {
+                                        cancelEditing();
+                                        setPage((p) => Math.max(1, p - 1));
+                                    }}
+                                    disabled={productsLoading || productsFetching || page <= 1}
                                 >
                                     <ChevronLeft className="h-4 w-4" />
                                     Previous
@@ -562,8 +601,11 @@ const Products = () => {
                                 <Button
                                     variant="outline"
                                     size="sm"
-                                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                                    disabled={productsLoading || page === totalPages}
+                                    onClick={() => {
+                                        cancelEditing();
+                                        setPage((p) => Math.min(totalPages, p + 1));
+                                    }}
+                                    disabled={productsLoading || productsFetching || page >= totalPages}
                                 >
                                     Next
                                     <ChevronRight className="h-4 w-4" />

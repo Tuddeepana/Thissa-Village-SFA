@@ -34,10 +34,18 @@ export const listProducts = async (query: PaginationQuery): Promise<PaginatedRes
   const page = query.page && query.page > 0 ? query.page : 1;
   const limit = query.limit && query.limit > 0 ? query.limit : 10;
   const skip = (page - 1) * limit;
+  const search = query.search?.trim();
 
   const where: any = {
     AND: [
-      query.search ? { name: { contains: query.search, mode: 'insensitive' } } : {},
+      search
+        ? {
+            OR: [
+              { name: { contains: search, mode: 'insensitive' } },
+              { barcode: { contains: search, mode: 'insensitive' } },
+            ],
+          }
+        : {},
       query.categoryId ? { categoryId: query.categoryId } : {},
     ],
   };
@@ -47,7 +55,7 @@ export const listProducts = async (query: PaginationQuery): Promise<PaginatedRes
       where,
       skip,
       take: limit,
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
       include: { category: { select: { name: true } } },
     }),
     (prisma as any).product.count({ where }),
@@ -61,7 +69,9 @@ export const listProducts = async (query: PaginationQuery): Promise<PaginatedRes
     category: undefined,
   }));
 
-  return { data: mapped, page, limit, total };
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+
+  return { data: mapped, page, limit, total, totalPages };
 };
 
 export const updateProduct = async (id: string, payload: ProductUpdateInput): Promise<ProductDTO> => {
