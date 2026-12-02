@@ -15,40 +15,38 @@ class InvoiceService {
   }
 
   async createInvoiceWithItems(input: InvoiceCreateWithItemsInput): Promise<{ invoice: InvoiceDTO; inventory: InventoryDTO[] }> {
-    const result = await (prisma as any).$transaction(async (tx: any) => {
-      // Use subtotal provided by the frontend (assumed to be numeric or numeric-string)
-      const providedSubtotal = input.subtotal !== undefined ? Number(input.subtotal) : 0;
-      // Frontend sends discount as a percentage (0-100). store discount as an amount in DB.
-      const providedDiscountRate = input.discount !== undefined ? Number(input.discount) : 0;
-      const providedDiscount = (providedSubtotal * providedDiscountRate) / 100;
-      const providedStatus = input.paid_status ?? 'PENDING';
+    const result = await (prisma as any).$transaction(
+      async (tx: any) => {
+        // Use subtotal provided by the frontend (assumed to be numeric or numeric-string)
+        const providedSubtotal = input.subtotal !== undefined ? Number(input.subtotal) : 0;
+        // Frontend sends discount as a percentage (0-100). store discount as an amount in DB.
+        const providedDiscountRate = input.discount !== undefined ? Number(input.discount) : 0;
+        const providedDiscount = (providedSubtotal * providedDiscountRate) / 100;
+        const providedStatus = input.paid_status ?? 'PENDING';
 
-      const createdInvoice = await tx.invoice.create({
-        data: {
-          in_number: input.in_number,
-          invoiceDate: new Date(input.invoiceDate),
-          subtotal: providedSubtotal.toFixed(2),
-          discount: providedDiscount.toFixed(2),
-          paid_status: providedStatus,
-        },
-      });
+        const createdInvoice = await tx.invoice.create({
+          data: {
+            in_number: input.in_number,
+            invoiceDate: new Date(input.invoiceDate),
+            subtotal: providedSubtotal.toFixed(2),
+            discount: providedDiscount.toFixed(2),
+            paid_status: providedStatus,
+          },
+        });
 
-      const inventoryRecords: InventoryDTO[] = [];
-
-      for (const item of input.items) {
-        const rec = await inventoryService.createMovement(
-          {
+        const inventoryRecords = await inventoryService.createMovementsBatch(
+          input.items.map((item) => ({
             productId: item.productId,
             invoiceId: createdInvoice.id,
             quantity_moved: item.quantityMoved,
-          },
+          })),
           tx
         );
-        inventoryRecords.push(rec);
-      }
 
-      return { invoice: createdInvoice as InvoiceDTO, inventory: inventoryRecords };
-    });
+        return { invoice: createdInvoice as InvoiceDTO, inventory: inventoryRecords };
+      },
+      { maxWait: 10000, timeout: 30000 }
+    );
 
     return result;
   }
@@ -327,20 +325,112 @@ class InvoiceService {
     }
     if (input.paid_status !== undefined) data.paid_status = input.paid_status;
 
-    const invoice = await (prisma as any).invoice.update({ where: { id }, data });
-    return invoice as InvoiceDTO;
+    if (!input.items) {
+      const invoice = await (prisma as any).invoice.update({ where: { id }, data });
+      return invoice as InvoiceDTO;
+    }
+
+    const updatedInvoice = await (prisma as any).$transaction(
+      async (tx: any) => {
+        const invoice = await tx.invoice.update({ where: { id }, data });
+
+        const existingRows: any[] = await tx.inventory.findMany({
+          where: { invoiceId: id },
+          orderBy: { createdAt: 'asc' },
+        });
+
+        const oldMeta = new Map<string, { qty: number; beforeStock: number; firstDate: Date; maxDate: Date }>();
+        for (const row of existingRows) {
+          const cur = oldMeta.get(row.productId);
+          const rowDate = new Date(row.createdAt);
+          if (!cur) {
+            oldMeta.set(row.productId, {
+              qty: Number(row.quantity_moved) || 0,
+              beforeStock: (Number(row.available_quantity) || 0) - (Number(row.quantity_moved) || 0),
+              firstDate: rowDate,
+              maxDate: rowDate,
+            });
+          } else {
+            cur.qty += Number(row.quantity_moved) || 0;
+            if (rowDate < cur.firstDate) cur.firstDate = rowDate;
+            if (rowDate > cur.maxDate) cur.maxDate = rowDate;
+          }
+        }
+
+        const newQtyByProduct = new Map<string, number>();
+        for (const item of input.items!) {
+          newQtyByProduct.set(item.productId, (newQtyByProduct.get(item.productId) ?? 0) + item.quantityMoved);
+        }
+
+        await tx.inventory.deleteMany({ where: { invoiceId: id } });
+
+        for (const [productId, meta] of oldMeta.entries()) {
+          const newQty = newQtyByProduct.get(productId) ?? 0;
+          const delta = newQty - meta.qty;
+          if (delta !== 0) {
+            await tx.inventory.updateMany({
+              where: { productId, createdAt: { gt: meta.maxDate } },
+              data: { available_quantity: { increment: delta } },
+            });
+          }
+        }
+
+        const existingProductRows: any[] = [];
+        const newProductInputs: Array<{ productId: string; invoiceId: string; quantity_moved: number }> = [];
+        const runningExistingStock = new Map<string, number>();
+
+        for (const item of input.items!) {
+          const meta = oldMeta.get(item.productId);
+          if (meta) {
+            const prev = runningExistingStock.get(item.productId) ?? meta.beforeStock;
+            const avail = prev + item.quantityMoved;
+            runningExistingStock.set(item.productId, avail);
+            existingProductRows.push({
+              productId: item.productId,
+              invoiceId: id,
+              billId: null,
+              quantity_moved: item.quantityMoved,
+              available_quantity: avail,
+              createdAt: meta.firstDate,
+              updatedAt: new Date(),
+            });
+          } else {
+            newProductInputs.push({
+              productId: item.productId,
+              invoiceId: id,
+              quantity_moved: item.quantityMoved,
+            });
+          }
+        }
+
+        if (existingProductRows.length > 0) {
+          await tx.inventory.createMany({ data: existingProductRows });
+        }
+        if (newProductInputs.length > 0) {
+          await inventoryService.createMovementsBatch(newProductInputs, tx);
+        }
+
+        return invoice;
+      },
+      { maxWait: 10000, timeout: 30000 }
+    );
+
+    return updatedInvoice as InvoiceDTO;
   }
 
   async deleteInvoice(id: string): Promise<InvoiceDTO> {
     // Delete within transaction: first delete inventory records, then invoice
-    const result = await (prisma as any).$transaction(async (tx: any) => {
-      // Delete all inventory records associated with this invoice
-      await tx.inventory.deleteMany({ where: { invoiceId: id } });
+    const result = await (prisma as any).$transaction(
+      async (tx: any) => {
+        // Delete all inventory records associated with this invoice
+        await tx.inventory.deleteMany({ where: { invoiceId: id } });
 
-      // Delete the invoice
-      const invoice = await tx.invoice.delete({ where: { id } });
-      return invoice;
-    });
+        // Delete the invoice
+        const invoice = await tx.invoice.delete({ where: { id } });
+        return invoice;
+      },
+      { maxWait: 10000, timeout: 30000 }
+    );
 
     return result as InvoiceDTO;
   }
