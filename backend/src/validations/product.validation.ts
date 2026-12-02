@@ -31,10 +31,21 @@ export const updateProductSchema = z.object({
 });
 
 export const productQuerySchema = z.object({
-  page: z.string().optional().transform((v) => (v ? parseInt(v, 10) : undefined)),
-  limit: z.string().optional().transform((v) => (v ? parseInt(v, 10) : undefined)),
-  search: z.string().optional(),
-  categoryId: z.string().uuid('Invalid category id').optional(),
+  page: z.string().optional().transform((v) => {
+    if (!v) return undefined;
+    const parsed = parseInt(v, 10);
+    return Number.isNaN(parsed) ? undefined : parsed;
+  }),
+  limit: z.string().optional().transform((v) => {
+    if (!v) return undefined;
+    const parsed = parseInt(v, 10);
+    return Number.isNaN(parsed) ? undefined : parsed;
+  }),
+  search: z.string().optional().transform((v) => v?.trim() || undefined),
+  categoryId: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().uuid('Invalid category id').optional()
+  ),
 });
 
 export type CreateProductInput = z.infer<typeof createProductSchema>;

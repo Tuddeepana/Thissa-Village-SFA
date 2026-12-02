@@ -1,4 +1,5 @@
 import { apiSlice } from './apiSlice';
+import { normalizePaginatedResponse } from '@/utils/pagination';
 import type {
   Category,
   CategoryListQuery,
@@ -20,20 +21,8 @@ export const categoriesApiSlice = apiSlice.injectEndpoints({
         params,
       }),
       providesTags: ['Category'],
-      transformResponse: (response: any) => {
-        const payload = response?.data || response;
-        const items: Category[] = Array.isArray(payload)
-          ? payload
-          : (payload?.items ?? payload?.data ?? []);
-
-        return {
-          items,
-          page: payload?.page ?? 1,
-          limit: payload?.limit ?? (items.length || 10),
-          total: payload?.total ?? items.length,
-          totalPages: payload?.totalPages ?? Math.max(1, Math.ceil((payload?.total || items.length) / (payload?.limit || 10)))
-        };
-      },
+      transformResponse: (response: unknown, _meta, arg = {}) =>
+        normalizePaginatedResponse<Category>(response, arg),
     }),
 
     getCategoryById: builder.query<Category, string>({
