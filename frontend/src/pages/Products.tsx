@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
     Table,
@@ -108,6 +110,8 @@ const Products = () => {
     const [editingBottleSize, setEditingBottleSize] = useState("");
     const [editingBottleUnit, setEditingBottleUnit] = useState("ml");
     const [editingBarcode, setEditingBarcode] = useState("");
+    const [editingIsReturnable, setEditingIsReturnable] = useState(false);
+    const [editingReturnBottlePrice, setEditingReturnBottlePrice] = useState<number | "">("");
 
     // Controlled form state for minimal add form
     const [newName, setNewName] = useState("");
@@ -118,6 +122,8 @@ const Products = () => {
     const [newBottleSize, setNewBottleSize] = useState(""); // New state for bottle size
     const [newBottleUnit, setNewBottleUnit] = useState("ml"); // New state for bottle unit
     const [newBarcode, setNewBarcode] = useState(""); // New state for barcode
+    const [newIsReturnable, setNewIsReturnable] = useState(false);
+    const [newReturnBottlePrice, setNewReturnBottlePrice] = useState<number | "">("");
 
     const handleDelete = async (id: string) => {
         try {
@@ -148,6 +154,10 @@ const Products = () => {
         const unit = (product.bottle_volume ?? "ML").toString().toLowerCase();
         setEditingBottleUnit(unit === "l" ? "l" : "ml");
         setEditingBarcode(product.barcode ?? "");
+        setEditingIsReturnable(Boolean(product.is_returnable));
+        setEditingReturnBottlePrice(
+            product.return_bottle_price !== undefined ? Number.parseFloat(product.return_bottle_price) : 0
+        );
     };
 
     const cancelEditing = () => {
@@ -158,6 +168,8 @@ const Products = () => {
         setEditingBottleSize(""); // Clear bottle size on cancel
         setEditingBottleUnit("ml"); // Reset bottle unit on cancel
         setEditingBarcode(""); // Clear barcode on cancel
+        setEditingIsReturnable(false);
+        setEditingReturnBottlePrice("");
     };
 
     const saveEditing = async () => {
@@ -165,6 +177,7 @@ const Products = () => {
         const alertLevel = typeof editingLow === "number" ? editingLow : Number.parseInt(String(editingLow || "0"), 10);
         const costPriceNum = typeof editingCostPrice === "number" ? editingCostPrice : Number.parseFloat(String(editingCostPrice || "0"));
         const sellingPriceNum = typeof editingSellingPrice === "number" ? editingSellingPrice : Number.parseFloat(String(editingSellingPrice || "0"));
+        const returnBottlePriceNum = typeof editingReturnBottlePrice === "number" ? editingReturnBottlePrice : Number.parseFloat(String(editingReturnBottlePrice || "0"));
         const litresStr = String(editingBottleSize).trim() || "0";
         const unitToEnum = (unit: string) => (String(unit).toLowerCase() === "l" ? "L" : "ML");
         const bottle_volume = unitToEnum(editingBottleUnit);
@@ -178,6 +191,8 @@ const Products = () => {
                     litres: litresStr,
                     bottle_volume,
                     barcode: editingBarcode.trim() || null,
+                    is_returnable: editingIsReturnable,
+                    return_bottle_price: editingIsReturnable && !Number.isNaN(returnBottlePriceNum) ? returnBottlePriceNum.toFixed(2) : "0.00",
                 }
             }).unwrap();
             toast({ title: "Updated", description: "Product details updated" });
@@ -188,6 +203,8 @@ const Products = () => {
             setEditingBottleSize("");
             setEditingBottleUnit("ml");
             setEditingBarcode("");
+            setEditingIsReturnable(false);
+            setEditingReturnBottlePrice("");
         } catch (e: unknown) {
             const error = e as { data?: { message?: string } };
             toast({ title: "Error", description: error?.data?.message ?? "Failed to update product" });
@@ -203,6 +220,8 @@ const Products = () => {
         setNewBottleSize("");
         setNewBottleUnit("ml");
         setNewBarcode("");
+        setNewIsReturnable(false);
+        setNewReturnBottlePrice("");
     };
 
     const handleAddSubmit = async (e: React.FormEvent) => {
@@ -224,6 +243,7 @@ const Products = () => {
         const alertLevel = typeof newLowStockAlert === "number" ? newLowStockAlert : Number.parseInt(String(newLowStockAlert || "0"), 10);
         const costPrice = typeof newCostPrice === "number" ? newCostPrice : Number.parseFloat(String(newCostPrice || "0"));
         const sellingPrice = typeof newSellingPrice === "number" ? newSellingPrice : Number.parseFloat(String(newSellingPrice || "0"));
+        const returnBottlePrice = typeof newReturnBottlePrice === "number" ? newReturnBottlePrice : Number.parseFloat(String(newReturnBottlePrice || "0"));
         const unitToEnum = (unit: string) => (String(unit).toLowerCase() === "l" ? "L" : "ML");
         const bottle_volume = unitToEnum(newBottleUnit);
         const litresStr = String(newBottleSize).trim() || "0";
@@ -238,6 +258,8 @@ const Products = () => {
                 bottle_volume,
                 categoryId: newCategory,
                 barcode: newBarcode.trim() || null,
+                is_returnable: newIsReturnable,
+                return_bottle_price: newIsReturnable && !Number.isNaN(returnBottlePrice) ? returnBottlePrice.toFixed(2) : "0.00",
             }).unwrap();
             toast({ title: "Added", description: "Product added successfully" });
             resetForm();
@@ -361,6 +383,39 @@ const Products = () => {
                                 />
                             </div>
 
+                            <div className="rounded-lg border p-3 space-y-3 bg-muted/30">
+                                <div className="flex items-center justify-between">
+                                    <div>
+                                        <Label htmlFor="isReturnable" className="text-sm font-medium">Returnable Empty Bottle</Label>
+                                        <p className="text-xs text-muted-foreground">
+                                            Enable if customers can return the empty bottle for a deposit refund
+                                        </p>
+                                    </div>
+                                    <Switch
+                                        id="isReturnable"
+                                        checked={newIsReturnable}
+                                        onCheckedChange={setNewIsReturnable}
+                                    />
+                                </div>
+                                {newIsReturnable && (
+                                    <div className="space-y-2">
+                                        <Label htmlFor="returnBottlePrice">Default Return Bottle Price</Label>
+                                        <Input
+                                            id="returnBottlePrice"
+                                            type="number"
+                                            min="0"
+                                            step="0.01"
+                                            placeholder="e.g., 50.00"
+                                            value={newReturnBottlePrice === "" ? "" : String(newReturnBottlePrice)}
+                                            onChange={(e) => {
+                                                const val = e.target.value;
+                                                setNewReturnBottlePrice(val === "" ? "" : Number(val));
+                                            }}
+                                        />
+                                    </div>
+                                )}
+                            </div>
+
                             <Button type="submit" className="w-full" disabled={isCreating}>
                                 {isCreating ? "Adding..." : "Add Product"}
                             </Button>
@@ -443,15 +498,16 @@ const Products = () => {
                                 <TableHead>Product Price</TableHead>
                                 <TableHead>Selling Price</TableHead>
                                 <TableHead>Low Stock Alert</TableHead>
+                                <TableHead>Bottle Return</TableHead>
                                 <TableHead className="text-right">Actions</TableHead>
                             </TableRow>
                         </TableHeader>
                         <TableBody>
                             {productsLoading || (productsFetching && editingId === null) ? (
-                                <TableLoadingState colSpan={8} message="Loading products..." />
+                                <TableLoadingState colSpan={9} message="Loading products..." />
                             ) : productsError ? (
                                 <TableRow>
-                                    <TableCell colSpan={8} className="text-center py-8">
+                                    <TableCell colSpan={9} className="text-center py-8">
                                         <div className="flex flex-col items-center gap-3 text-muted-foreground">
                                             <p className="text-sm text-destructive">
                                                 {(productsQueryError as { data?: { message?: string } })?.data?.message ?? "Failed to load products"}
@@ -464,7 +520,7 @@ const Products = () => {
                                 </TableRow>
                             ) : products.length === 0 ? (
                                 <TableRow>
-                                    <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
+                                    <TableCell colSpan={9} className="text-center py-8 text-muted-foreground">
                                         No products found
                                     </TableCell>
                                 </TableRow>
@@ -550,6 +606,36 @@ const Products = () => {
                                             />
                                         ) : (
                                             product.low_stock
+                                        )}
+                                    </TableCell>
+                                    <TableCell>
+                                        {editingId === product.id ? (
+                                            <div className="flex items-center gap-2">
+                                                <Switch
+                                                    checked={editingIsReturnable}
+                                                    onCheckedChange={setEditingIsReturnable}
+                                                />
+                                                {editingIsReturnable && (
+                                                    <Input
+                                                        className="w-24"
+                                                        type="number"
+                                                        min="0"
+                                                        step="0.01"
+                                                        placeholder="0.00"
+                                                        value={editingReturnBottlePrice === "" ? "" : String(editingReturnBottlePrice)}
+                                                        onChange={(e) => {
+                                                            const val = e.target.value;
+                                                            setEditingReturnBottlePrice(val === "" ? "" : Number(val));
+                                                        }}
+                                                    />
+                                                )}
+                                            </div>
+                                        ) : product.is_returnable ? (
+                                            <Badge variant="secondary">
+                                                Return: Rs. {Number(product.return_bottle_price ?? 0).toFixed(2)}
+                                            </Badge>
+                                        ) : (
+                                            <span className="text-muted-foreground">-</span>
                                         )}
                                     </TableCell>
                                     <TableCell className="text-right">

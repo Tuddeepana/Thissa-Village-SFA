@@ -38,6 +38,8 @@ export const getMyStock = async (query: MyStockQuery): Promise<MyStockResponse> 
         p.bottle_volume AS "bottleVolume",
         p.selling_price AS "sellingPrice",
         p.low_stock AS "lowStock",
+        p.is_returnable AS "isReturnable",
+        p.return_bottle_price AS "returnBottlePrice",
         c.id AS "categoryId",
         c.name AS "categoryName",
         COALESCE(li.available_quantity, 0) AS "availableQuantity",
@@ -69,6 +71,8 @@ export const getMyStock = async (query: MyStockQuery): Promise<MyStockResponse> 
     sellingPrice: row.sellingPrice ? Number(row.sellingPrice) : undefined,
     bottle_size: row.litres !== null && row.bottleVolume ? `${String(row.litres)} ${row.bottleVolume.toLowerCase()}` : null,
     barcode: row.barcode,
+    isReturnable: Boolean(row.isReturnable),
+    returnBottlePrice: row.returnBottlePrice !== undefined && row.returnBottlePrice !== null ? Number(row.returnBottlePrice) : 0,
     status: row.status as 'InStock' | 'LowStock' | 'OutOfStock',
     lastUpdatedAt: row.lastUpdatedAt ? new Date(row.lastUpdatedAt).toISOString() : null,
   }));

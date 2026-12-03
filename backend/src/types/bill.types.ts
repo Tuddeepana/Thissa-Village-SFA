@@ -11,8 +11,25 @@ export type BillDTO = {
   cash_given: string; // Decimal as string
   balance_given: string; // Decimal as string
   tax?: string | null; // Decimal as string
+  bottle_return_total?: string; // Decimal as string
+  bottleReturns?: BottleReturnDTO[];
   createdAt: string;
   updatedAt: string;
+};
+
+export type BottleReturnDTO = {
+  id?: string;
+  productId: string;
+  productName?: string | null;
+  quantity: number;
+  unit_return_price: string;
+  total_return: string;
+};
+
+export type BottleReturnInput = {
+  productId: string;
+  quantity: number;
+  unitReturnPrice: number | string;
 };
 
 export type BillItemInput = {
@@ -32,10 +49,12 @@ export type BillCreateInput = {
   cash_given: number | string;
   balance_given: number | string;
   tax?: number | string | null;
+  bottle_return_total?: number | string;
 };
 
 export type BillCreateWithItemsInput = BillCreateInput & {
   items: BillItemInput[];
+  bottleReturns?: BottleReturnInput[];
 };
 
 export type BillListQuery = {

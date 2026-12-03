@@ -8,6 +8,8 @@ export type Product = {
   cost_price: string;
   selling_price: string;
   low_stock: number;
+  is_returnable?: boolean;
+  return_bottle_price?: string;
   categoryId: string;
   categoryName?: string;
   createdAt?: string;
@@ -23,6 +25,8 @@ export type CreateProductPayload = {
   cost_price: string; // send as string
   selling_price: string; // send as string
   low_stock: number;
+  is_returnable?: boolean;
+  return_bottle_price?: string;
   categoryId: string;
   bottle_volume?: 'L' | 'ML' | string;
 };
@@ -35,6 +39,8 @@ export type UpdateProductPayload = Partial<{
   cost_price: string;
   selling_price: string;
   low_stock: number;
+  is_returnable: boolean;
+  return_bottle_price: string;
   categoryId: string;
   bottle_volume?: 'L' | 'ML' | string;
 }>;

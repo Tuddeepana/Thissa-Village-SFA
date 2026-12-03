@@ -8,6 +8,8 @@ export interface Product {
   minStock: number; // Minimum stock level for warnings
   // Optional bottle volume label (e.g., "750 ml" or "1 L")
   bottleVolume?: string;
+  isReturnable?: boolean;
+  returnBottlePrice?: number;
   barcode?: string;
   image?: string;
   description?: string;
@@ -22,6 +24,14 @@ export interface BillItem {
   subtotal: number;
 }
 
+export interface BottleReturnItem {
+  product: Product;
+  quantity: number;
+  unitReturnPrice: number;
+  defaultReturnPrice: number;
+  subtotal: number; // quantity * unitReturnPrice
+}
+
 export interface Bill {
   id: string;
   billNumber?: string;
@@ -31,6 +41,8 @@ export interface Bill {
   taxRate: number; // Tax rate as percentage (e.g., 15 for 15%)
   discount: number;
   discountRate: number; // Discount rate as percentage
+  bottleReturns?: BottleReturnItem[];
+  bottleReturnTotal?: number;
   total: number;
   customerName?: string;
   customerPhone?: string;

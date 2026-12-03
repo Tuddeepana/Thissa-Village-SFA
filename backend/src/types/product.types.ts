@@ -10,6 +10,8 @@ export interface ProductDTO {
   selling_price: string; // Decimal
   bottle_volume: BottleVolume;
   low_stock: number;
+  is_returnable: boolean;
+  return_bottle_price: string; // Decimal
   categoryId: string;
   categoryName?: string;
   createdAt: Date;
@@ -25,6 +27,8 @@ export type ProductCreateInput = {
   selling_price: number | string;
   bottle_volume?: BottleVolume;
   low_stock: number;
+  is_returnable?: boolean;
+  return_bottle_price?: number | string;
   categoryId: string;
 };
 
@@ -37,6 +41,8 @@ export type ProductUpdateInput = Partial<{
   selling_price: number | string;
   bottle_volume?: BottleVolume;
   low_stock: number;
+  is_returnable: boolean;
+  return_bottle_price: number | string;
   categoryId: string;
 }>;
 

@@ -230,6 +230,22 @@ const buildBillBody = (bill: Bill, billNo: string | number, logoDataUrl: string)
     </tbody>
   </table>
 
+  ${bill.bottleReturns && bill.bottleReturns.length > 0 ? `
+  <hr class="divider-dashed">
+  <div style="font-size:10.5px;font-weight:700;margin:2px 0;">EMPTY BOTTLE RETURNS</div>
+  <table class="items-table">
+    <tbody>
+      ${bill.bottleReturns.map(br => `
+      <tr>
+        <td class="col-name">${br.product.name}</td>
+        <td class="col-vol r">RET</td>
+        <td class="col-qty r">${br.quantity}</td>
+        <td class="col-price r">${br.unitReturnPrice.toFixed(2)}</td>
+        <td class="col-total r">-${br.subtotal.toFixed(2)}</td>
+      </tr>`).join('')}
+    </tbody>
+  </table>` : ''}
+
   <hr class="divider-dashed">
 
   <div class="totals">
@@ -246,9 +262,14 @@ const buildBillBody = (bill: Bill, billNo: string | number, logoDataUrl: string)
       <span>Discount (${bill.discountRate}%)</span>
       <span>- Rs. ${bill.discount.toFixed(2)}</span>
     </div>` : ''}
+    ${(bill.bottleReturnTotal ?? 0) > 0 ? `
+    <div class="total-row">
+      <span>Bottle Return (-)</span>
+      <span>- Rs. ${(bill.bottleReturnTotal ?? 0).toFixed(2)}</span>
+    </div>` : ''}
     <div class="grand-total-row">
-      <span>TOTAL</span>
-      <span>Rs. ${bill.total.toFixed(2)}</span>
+      <span>${bill.total < 0 ? 'REFUND DUE' : 'TOTAL'}</span>
+      <span>Rs. ${Math.abs(bill.total).toFixed(2)}</span>
     </div>
   </div>
 

@@ -15,6 +15,8 @@ export const createProductSchema = z.object({
   selling_price: decimalNumber.min(0, 'Selling price must be >= 0'),
   bottle_volume: z.nativeEnum(BottleVolume).optional(),
   low_stock: z.number().int().nonnegative('Low stock must be >= 0'),
+  is_returnable: z.boolean().optional(),
+  return_bottle_price: decimalNumber.min(0, 'Return bottle price must be >= 0').optional(),
   categoryId: z.string().uuid('Invalid category id'),
 });
 
@@ -27,6 +29,8 @@ export const updateProductSchema = z.object({
   selling_price: decimalNumber.min(0, 'Selling price must be >= 0').optional(),
   bottle_volume: z.nativeEnum(BottleVolume).optional(),
   low_stock: z.number().int().nonnegative('Low stock must be >= 0').optional(),
+  is_returnable: z.boolean().optional(),
+  return_bottle_price: decimalNumber.min(0, 'Return bottle price must be >= 0').optional(),
   categoryId: z.string().uuid('Invalid category id').optional(),
 });
 

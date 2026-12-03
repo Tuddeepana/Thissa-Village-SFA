@@ -5,7 +5,7 @@ import { ProductSearch } from "@/components/pos/ProductSearch";
 import { BillCart } from "@/components/pos/BillCart";
 import { PaymentDialog } from "@/components/pos/PaymentDialog";
 import api from "@/api/client";
-import { Product, BillItem, Bill, StockWarning } from "@/types/pos";
+import { Product, BillItem, BottleReturnItem, Bill, StockWarning } from "@/types/pos";
 import { printBillNewWindow } from "@/lib/billPrinter";
 import { toast } from "sonner";
 import type { MyStockResponse, MyStockTableRow } from '@/types/mystock';
@@ -30,6 +30,7 @@ const POS = () => {
 
   const [products, setProducts] = useState<Product[]>([]);
   const [billItems, setBillItems] = useState<BillItem[]>([]);
+  const [bottleReturns, setBottleReturns] = useState<BottleReturnItem[]>([]);
   const [taxRate, setTaxRate] = useState(0);
   const [discountRate, setDiscountRate] = useState(0);
   const [isPaymentDialogOpen, setIsPaymentDialogOpen] = useState(false);
@@ -81,6 +82,8 @@ const POS = () => {
           stock: r.availableQuantity,
           minStock: r.minStock ?? 0,
           bottleVolume: r.bottle_size ?? undefined,
+          isReturnable: Boolean(r.isReturnable),
+          returnBottlePrice: r.returnBottlePrice ?? 0,
           barcode: r.barcode ?? undefined,
           image: undefined,
           description: undefined,
@@ -120,9 +123,13 @@ const POS = () => {
     return (subtotal * discountRate) / 100;
   }, [subtotal, discountRate]);
 
+  const bottleReturnTotal = useMemo(() => {
+    return bottleReturns.reduce((sum, item) => sum + item.subtotal, 0);
+  }, [bottleReturns]);
+
   const total = useMemo(() => {
-    return subtotal + tax - discount;
-  }, [subtotal, tax, discount]);
+    return subtotal + tax - discount - bottleReturnTotal;
+  }, [subtotal, tax, discount, bottleReturnTotal]);
 
   // Check for stock warnings
   const stockWarnings = useMemo(() => {
@@ -153,12 +160,12 @@ const POS = () => {
 
   // Handler functions
   const handleCompleteBill = useCallback(() => {
-    if (billItems.length === 0) {
-      toast.error("Add items to the bill first!");
+    if (billItems.length === 0 && bottleReturns.length === 0) {
+      toast.error("Add items or bottle returns to the bill first!");
       return;
     }
     setIsPaymentDialogOpen(true);
-  }, [billItems.length]);
+  }, [billItems.length, bottleReturns.length]);
 
   // Keyboard shortcuts handler
   useEffect(() => {
@@ -212,11 +219,11 @@ const POS = () => {
         case 'm':
           // Open payment dialog for payment method selection
           e.preventDefault();
-          if (billItems.length > 0) {
+          if (billItems.length > 0 || bottleReturns.length > 0) {
             setIsPaymentDialogOpen(true);
             toast.info('Payment dialog opened');
           } else {
-            toast.error('Add items to the bill first!');
+            toast.error('Add items or bottle returns to the bill first!');
           }
           break;
 
@@ -227,7 +234,7 @@ const POS = () => {
 
     window.addEventListener('keydown', handleKeyPress);
     return () => window.removeEventListener('keydown', handleKeyPress);
-  }, [navigate, isPaymentDialogOpen, billItems.length, handleCompleteBill]);
+  }, [navigate, isPaymentDialogOpen, billItems.length, bottleReturns.length, handleCompleteBill]);
 
   const handleAddProduct = (product: Product) => {
     // Only check stock for bar items
@@ -287,9 +294,63 @@ const POS = () => {
     toast.info("Item removed from bill");
   };
 
+  const handleAddBottleReturn = (product: Product) => {
+    const defaultPrice = Number(product.returnBottlePrice ?? 0);
+    const existing = bottleReturns.find((br) => br.product.id === product.id);
+    if (existing) {
+      handleUpdateBottleReturnQuantity(product.id, existing.quantity + 1);
+    } else {
+      const newReturn: BottleReturnItem = {
+        product,
+        quantity: 1,
+        unitReturnPrice: defaultPrice,
+        defaultReturnPrice: defaultPrice,
+        subtotal: defaultPrice,
+      };
+      setBottleReturns([...bottleReturns, newReturn]);
+      toast.success(`Added empty bottle return: ${product.name}`);
+    }
+  };
+
+  const handleUpdateBottleReturnQuantity = (productId: string, newQuantity: number) => {
+    if (newQuantity < 1) return;
+    setBottleReturns(
+      bottleReturns.map((br) =>
+        br.product.id === productId
+          ? {
+              ...br,
+              quantity: newQuantity,
+              subtotal: br.unitReturnPrice * newQuantity,
+            }
+          : br
+      )
+    );
+  };
+
+  const handleUpdateBottleReturnPrice = (productId: string, newPrice: number) => {
+    const safePrice = Number.isNaN(newPrice) || newPrice < 0 ? 0 : newPrice;
+    setBottleReturns(
+      bottleReturns.map((br) =>
+        br.product.id === productId
+          ? {
+              ...br,
+              unitReturnPrice: safePrice,
+              subtotal: safePrice * br.quantity,
+            }
+          : br
+      )
+    );
+  };
+
+  const handleRemoveBottleReturn = (productId: string) => {
+    setBottleReturns(bottleReturns.filter((br) => br.product.id !== productId));
+    toast.info("Bottle return removed");
+  };
+
   const handleClearBill = () => {
-    if (billItems.length === 0) return;
+    if (billItems.length === 0 && bottleReturns.length === 0) return;
     setBillItems([]);
+    setBottleReturns([]);
     setDiscountRate(0);
     toast.info("Bill cleared");
   };
@@ -331,9 +392,15 @@ const POS = () => {
       cash_given: Number(amountPaid.toFixed(2)),
       balance_given: Number(change.toFixed(2)),
       tax: Number(tax.toFixed(2)),
+      bottle_return_total: Number(bottleReturnTotal.toFixed(2)),
       items: billItems.map((bi) => ({
         productId: bi.product.id,
         quantityMoved: bi.quantity,
+      })),
+      bottleReturns: bottleReturns.map((br) => ({
+        productId: br.product.id,
+        quantity: br.quantity,
+        unitReturnPrice: Number(br.unitReturnPrice.toFixed(2)),
       })),
     };
 
@@ -388,6 +455,8 @@ const POS = () => {
       taxRate,
       discount,
       discountRate,
+      bottleReturns,
+      bottleReturnTotal,
       total,
       customerName,
       customerPhone,
@@ -401,6 +470,7 @@ const POS = () => {
 
     // Clear bill & close dialog
     setBillItems([]);
+    setBottleReturns([]);
     setDiscountRate(0);
     setIsPaymentDialogOpen(false);
     // Reset loading state after bill preview opens
@@ -520,14 +590,21 @@ const POS = () => {
         <div className="lg:col-span-1">
           <BillCart
             items={billItems}
+            bottleReturns={bottleReturns}
+            returnableProducts={products.filter((p) => p.isReturnable)}
             subtotal={subtotal}
             tax={tax}
             taxRate={taxRate}
             discount={discount}
             discountRate={discountRate}
+            bottleReturnTotal={bottleReturnTotal}
             total={total}
             onUpdateQuantity={handleUpdateQuantity}
             onRemoveItem={handleRemoveItem}
+            onAddBottleReturn={handleAddBottleReturn}
+            onUpdateBottleReturnQuantity={handleUpdateBottleReturnQuantity}
+            onUpdateBottleReturnPrice={handleUpdateBottleReturnPrice}
+            onRemoveBottleReturn={handleRemoveBottleReturn}
             onUpdateTaxRate={setTaxRate}
             onUpdateDiscountRate={setDiscountRate}
             onClearBill={handleClearBill}

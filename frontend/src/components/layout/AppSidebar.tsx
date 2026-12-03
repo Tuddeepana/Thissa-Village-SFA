@@ -13,6 +13,7 @@ import {
     Users,
     TrendingUp,
     Database,
+    RotateCcw,
 } from "lucide-react";
 import {
   Sidebar,
@@ -32,6 +33,7 @@ const sfaItems = [
   { title: "My Stock", url: "/my-stock", icon: Warehouse },
   { title: "Invoices", url: "/invoices", icon: FileText },
   { title: "Bills", url: "/bills", icon: Receipt },
+  { title: "Bottle Returns", url: "/bottle-returns", icon: RotateCcw },
   { title: "Sales Summary", url: "/sales-summary", icon: TrendingUp },
   { title: "Users", url: "/users", icon: Users },
   { title: "Database Backup", url: "/backup", icon: Database },

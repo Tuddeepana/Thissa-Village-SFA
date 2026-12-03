@@ -74,3 +74,15 @@ export const updatePayment = async (req: Request, res: Response) => {
   if (!updated) throw new AppError('Bill not found', 404);
   res.json({ success: true, data: updated });
 };
+
+export const listBottleReturns = async (req: Request, res: Response) => {
+  const parsed = billQuerySchema.safeParse(req.query);
+  if (!parsed.success) throw new AppError('Invalid query params', 400);
+  const result = await billService.listBottleReturns(parsed.data as any);
+  res.json({
+    success: true,
+    summary: result.summary,
+    data: result.data,
+    pagination: result.pagination,
+  });
+};

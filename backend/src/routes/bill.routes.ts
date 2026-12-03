@@ -10,6 +10,9 @@ const router = Router();
 // List bills
 router.get('/', authenticate, validate(billQuerySchema), controller.list);
 
+// List bottle returns (date-wise, today default)
+router.get('/bottle-returns', authenticate, validate(billQuerySchema), controller.listBottleReturns);
+
 // Get one bill
 router.get('/:id', authenticate, controller.getById);
 

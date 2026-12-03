@@ -18,6 +18,8 @@ export const createProduct = async (payload: ProductCreateInput): Promise<Produc
       cost_price: payload.cost_price,
       selling_price: payload.selling_price,
       low_stock: payload.low_stock,
+      is_returnable: payload.is_returnable ?? false,
+      return_bottle_price: payload.is_returnable ? (payload.return_bottle_price ?? 0) : (payload.return_bottle_price ?? 0),
       categoryId: payload.categoryId,
     },
   });
@@ -86,6 +88,8 @@ export const updateProduct = async (id: string, payload: ProductUpdateInput): Pr
       cost_price: payload.cost_price ?? undefined,
       selling_price: payload.selling_price ?? undefined,
       low_stock: payload.low_stock ?? undefined,
+      is_returnable: payload.is_returnable ?? undefined,
+      return_bottle_price: payload.return_bottle_price ?? undefined,
       categoryId: payload.categoryId ?? undefined,
     },
   });

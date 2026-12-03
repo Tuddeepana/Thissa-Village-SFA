@@ -59,16 +59,17 @@ export function PaymentDialog({
   }, [open, total]);
 
   const amountPaidNum = parseFloat(amountPaid) || 0;
-  const change = Math.max(0, amountPaidNum - total);
+  const isRefund = total < 0;
+  const change = isRefund ? Math.abs(total) : Math.max(0, amountPaidNum - total);
   const isCredit = paymentMethod === 'credit';
   const creditMissing = isCredit && creditDescription.trim() === '';
 
   const handleConfirm = () => {
-    // For credit, amount paid can be 0, otherwise must be >= total
-    if (isCredit || amountPaidNum >= total) {
+    // For refund bills (total < 0) or credit, allow 0 amount paid; otherwise must be >= total
+    if (isRefund || isCredit || amountPaidNum >= total) {
       onConfirmPayment(
         paymentMethod,
-        isCredit ? 0 : amountPaidNum,
+        isRefund || isCredit ? 0 : amountPaidNum,
         customerName || undefined,
         customerPhone || undefined,
         isCredit ? creditDescription || undefined : undefined
@@ -98,9 +99,13 @@ export function PaymentDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-[500px] max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle className="text-base md:text-lg">Complete Payment</DialogTitle>
+          <DialogTitle className="text-base md:text-lg">
+            {isRefund ? "Complete Bottle Return Refund" : "Complete Payment"}
+          </DialogTitle>
           <DialogDescription className="text-xs md:text-sm">
-            Enter payment details to complete the transaction
+            {isRefund
+              ? "Confirm the cash refund for returned empty bottles"
+              : "Enter payment details to complete the transaction"}
           </DialogDescription>
         </DialogHeader>
 
@@ -168,15 +173,17 @@ export function PaymentDialog({
           )}
 
           {/* Total Amount */}
-          <div className="bg-muted p-3 md:p-4 rounded-lg">
+          <div className={isRefund ? "bg-amber-50 dark:bg-amber-950 p-3 md:p-4 rounded-lg" : "bg-muted p-3 md:p-4 rounded-lg"}>
             <div className="flex justify-between items-center text-base md:text-lg font-bold">
-              <span>Total Amount:</span>
-              <span className="text-primary">Rs. {total.toFixed(2)}</span>
+              <span>{isRefund ? "Cash Refund to Customer:" : "Total Amount:"}</span>
+              <span className={isRefund ? "text-amber-600 dark:text-amber-400" : "text-primary"}>
+                Rs. {Math.abs(total).toFixed(2)}
+              </span>
             </div>
           </div>
 
-          {/* Amount Paid - Hide for Credit */}
-          {!isCredit && (
+          {/* Amount Paid - Hide for Credit or Refund */}
+          {!isCredit && !isRefund && (
             <div className="space-y-1.5 md:space-y-2">
               <Label htmlFor="amountPaid" className="text-xs md:text-sm">Amount Paid</Label>
               <Input
@@ -192,7 +199,7 @@ export function PaymentDialog({
           )}
 
           {/* Quick Amount Buttons */}
-          {paymentMethod === 'cash' && (
+          {paymentMethod === 'cash' && !isRefund && (
             <div className="space-y-1.5 md:space-y-2">
               <Label className="text-xs md:text-sm">Quick Amount</Label>
               <div className="grid grid-cols-4 gap-1.5 md:gap-2">
@@ -221,7 +228,7 @@ export function PaymentDialog({
           )}
 
           {/* Change */}
-          {paymentMethod === 'cash' && (
+          {paymentMethod === 'cash' && !isRefund && (
             <div className="bg-green-50 dark:bg-green-950 p-3 md:p-4 rounded-lg">
               <div className="flex justify-between items-center">
                 <span className="text-xs md:text-sm font-medium">Change to Return:</span>
@@ -233,7 +240,7 @@ export function PaymentDialog({
           )}
 
           {/* Validation Message */}
-          {!isCredit && amountPaidNum < total && (
+          {!isCredit && !isRefund && amountPaidNum < total && (
             <p className="text-xs md:text-sm text-red-500">
               Amount paid must be at least Rs. {total.toFixed(2)}
             </p>
@@ -261,8 +268,8 @@ export function PaymentDialog({
           </Button>
           <Button
             onClick={handleConfirm}
-            disabled={(!isCredit && amountPaidNum < total) || creditMissing || isLoading}
-            aria-disabled={(!isCredit && amountPaidNum < total) || creditMissing || isLoading}
+            disabled={(!isCredit && !isRefund && amountPaidNum < total) || creditMissing || isLoading}
+            aria-disabled={(!isCredit && !isRefund && amountPaidNum < total) || creditMissing || isLoading}
             className="text-xs md:text-sm h-8 md:h-9"
           >
             {isLoading ? (
@@ -273,7 +280,7 @@ export function PaymentDialog({
                 {isCredit ? "Processing..." : "Printing Bill..."}
               </>
             ) : (
-              isCredit ? "Confirm Credit Sale" : "Confirm & Print Bill"
+              isRefund ? "Confirm Refund & Print Receipt" : isCredit ? "Confirm Credit Sale" : "Confirm & Print Bill"
             )}
           </Button>
         </DialogFooter>

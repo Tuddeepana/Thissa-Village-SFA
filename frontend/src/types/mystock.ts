@@ -14,6 +14,8 @@ export type MyStockTableRow = {
   sellingPrice: number | undefined;
   bottle_size?: string | null;
   barcode?: string | null;
+  isReturnable?: boolean;
+  returnBottlePrice?: number;
   status: 'InStock' | 'LowStock' | 'OutOfStock';
   lastUpdatedAt: string | null;
 };

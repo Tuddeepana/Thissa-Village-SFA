@@ -32,6 +32,7 @@ class BillService {
             cash_given: (typeof input.cash_given === 'number' ? input.cash_given : Number(input.cash_given)).toFixed(2),
             balance_given: (typeof input.balance_given === 'number' ? input.balance_given : Number(input.balance_given)).toFixed(2),
             tax: input.tax !== undefined && input.tax !== null ? (typeof input.tax === 'number' ? input.tax : Number(input.tax)).toFixed(2) : null,
+            bottle_return_total: input.bottle_return_total !== undefined ? (typeof input.bottle_return_total === 'number' ? input.bottle_return_total : Number(input.bottle_return_total)).toFixed(2) : '0.00',
           },
         });
 
@@ -53,6 +54,17 @@ class BillService {
   async createBillWithItems(input: BillCreateWithItemsInput): Promise<{ bill: BillDTO; inventory: InventoryDTO[] }> {
     const result = await (prisma as any).$transaction(
       async (tx: any) => {
+        const bottleReturnsInput = input.bottleReturns ?? [];
+        const computedBottleReturnTotal = bottleReturnsInput.reduce((sum, br) => {
+          const unitPrice = typeof br.unitReturnPrice === 'number' ? br.unitReturnPrice : Number(br.unitReturnPrice);
+          return sum + unitPrice * br.quantity;
+        }, 0);
+        const bottleReturnTotalStr = (
+          input.bottle_return_total !== undefined
+            ? (typeof input.bottle_return_total === 'number' ? input.bottle_return_total : Number(input.bottle_return_total))
+            : computedBottleReturnTotal
+        ).toFixed(2);
+
         const createdBill = await tx.bill.create({
           data: {
             bill_number: input.bill_number ?? placeholderBillNumber(),
@@ -66,6 +78,7 @@ class BillService {
             cash_given: (typeof input.cash_given === 'number' ? input.cash_given : Number(input.cash_given)).toFixed(2),
             balance_given: (typeof input.balance_given === 'number' ? input.balance_given : Number(input.balance_given)).toFixed(2),
             tax: input.tax !== undefined && input.tax !== null ? (typeof input.tax === 'number' ? input.tax : Number(input.tax)).toFixed(2) : null,
+            bottle_return_total: bottleReturnTotalStr,
           },
         });
 
@@ -77,15 +90,32 @@ class BillService {
             })
           : createdBill;
 
-        const inventoryRecords = await inventoryService.createMovementsBatch(
-          input.items.map((item) => ({
-            productId: item.productId,
-            billId: billWithNumber.id,
-            // Ensure negative quantity for outgoing stock
-            quantity_moved: item.quantityMoved > 0 ? -Math.abs(item.quantityMoved) : item.quantityMoved,
-          })),
-          tx
-        );
+        const inventoryRecords = input.items.length > 0
+          ? await inventoryService.createMovementsBatch(
+              input.items.map((item) => ({
+                productId: item.productId,
+                billId: billWithNumber.id,
+                // Ensure negative quantity for outgoing stock
+                quantity_moved: item.quantityMoved > 0 ? -Math.abs(item.quantityMoved) : item.quantityMoved,
+              })),
+              tx
+            )
+          : [];
+
+        if (bottleReturnsInput.length > 0) {
+          await tx.bottleReturn.createMany({
+            data: bottleReturnsInput.map((br) => {
+              const unitPrice = typeof br.unitReturnPrice === 'number' ? br.unitReturnPrice : Number(br.unitReturnPrice);
+              return {
+                billId: billWithNumber.id,
+                productId: br.productId,
+                quantity: br.quantity,
+                unit_return_price: unitPrice.toFixed(2),
+                total_return: (unitPrice * br.quantity).toFixed(2),
+              };
+            }),
+          });
+        }
 
         return { bill: billWithNumber as BillDTO, inventory: inventoryRecords };
       },
@@ -98,7 +128,10 @@ class BillService {
   async getById(id: string): Promise<BillDTO | null> {
     const bill = await (prisma as any).bill.findUnique({
       where: { id },
-      include: { inventoryRecords: { include: { product: { include: { category: true } } } } },
+      include: {
+        inventoryRecords: { include: { product: { include: { category: true } } } },
+        bottleReturns: { include: { product: { select: { name: true, litres: true, bottle_volume: true } } } },
+      },
     });
     if (!bill) return null;
 
@@ -129,10 +162,21 @@ class BillService {
 
     const taxVal = bill.tax !== undefined && bill.tax !== null ? String(bill.tax) : '0';
     const totalVal = bill.total !== undefined && bill.total !== null ? String(bill.total) : '0';
+    const bottleReturnTotalVal = bill.bottle_return_total !== undefined && bill.bottle_return_total !== null ? String(bill.bottle_return_total) : '0.00';
+    const bottleReturns = (bill.bottleReturns || []).map((br: any) => ({
+      id: br.id,
+      productId: br.productId,
+      productName: br.product?.name ?? null,
+      quantity: br.quantity,
+      unit_return_price: String(br.unit_return_price ?? '0'),
+      total_return: String(br.total_return ?? '0'),
+    }));
+
     const subtotalVal = computedFromItems ? subtotalFromItems.toFixed(2) : (() => {
       const t = Number(totalVal) || 0;
       const tx = Number(taxVal) || 0;
-      return (t - tx).toFixed(2);
+      const brt = Number(bottleReturnTotalVal) || 0;
+      return (t - tx + brt).toFixed(2);
     })();
 
     // Build the response shape the frontend expects
@@ -143,6 +187,8 @@ class BillService {
       customer: bill.customer_name ?? null,
       creditNote: bill.credit_note ?? null,
       Items: items,
+      BottleReturns: bottleReturns,
+      BottleReturnTotal: bottleReturnTotalVal,
       Subtotal: subtotalVal,
       Tax: taxVal,
       Total: totalVal,
@@ -162,6 +208,8 @@ class BillService {
       cash_given: bill.cash_given !== undefined && bill.cash_given !== null ? String(bill.cash_given) : '0',
       balance_given: bill.balance_given !== undefined && bill.balance_given !== null ? String(bill.balance_given) : '0',
       tax: bill.tax !== undefined && bill.tax !== null ? String(bill.tax) : null,
+      bottle_return_total: bottleReturnTotalVal,
+      bottleReturns,
       createdAt: bill.createdAt instanceof Date ? bill.createdAt.toISOString() : String(bill.createdAt),
       updatedAt: bill.updatedAt instanceof Date ? bill.updatedAt.toISOString() : String(bill.updatedAt),
       // NOTE: attach a non-typed helper field to carry the detailed view for handlers that expect it
@@ -284,6 +332,7 @@ class BillService {
       cash_given: b.cash_given !== undefined && b.cash_given !== null ? String(b.cash_given) : '0',
       balance_given: b.balance_given !== undefined && b.balance_given !== null ? String(b.balance_given) : '0',
       tax: b.tax !== undefined && b.tax !== null ? String(b.tax) : null,
+      bottle_return_total: b.bottle_return_total !== undefined && b.bottle_return_total !== null ? String(b.bottle_return_total) : '0.00',
       createdAt: b.createdAt instanceof Date ? b.createdAt.toISOString() : String(b.createdAt),
       updatedAt: b.updatedAt instanceof Date ? b.updatedAt.toISOString() : String(b.updatedAt),
     })) as BillDTO[];
@@ -329,6 +378,131 @@ class BillService {
       createdAt: updated.createdAt instanceof Date ? updated.createdAt.toISOString() : String(updated.createdAt),
       updatedAt: updated.updatedAt instanceof Date ? updated.updatedAt.toISOString() : String(updated.updatedAt),
     } as BillDTO;
+  }
+
+  async listBottleReturns(query: {
+    today?: boolean;
+    dateFrom?: string;
+    dateTo?: string;
+    search?: string;
+    page?: number;
+    pageSize?: number;
+  } = {}) {
+    const page = query.page && query.page > 0 ? query.page : 1;
+    const pageSize = query.pageSize && query.pageSize > 0 ? Math.min(query.pageSize, 100) : 10;
+
+    const billWhere: any = {};
+    if (query.today) {
+      const start = new Date();
+      start.setHours(0, 0, 0, 0);
+      const end = new Date();
+      end.setHours(23, 59, 59, 999);
+      billWhere.date = { gte: start, lte: end };
+    } else {
+      if (query.dateFrom) {
+        const from = new Date(query.dateFrom);
+        if (!isNaN(from.getTime())) {
+          from.setHours(0, 0, 0, 0);
+          billWhere.date = { ...billWhere.date, gte: from };
+        }
+      }
+      if (query.dateTo) {
+        const to = new Date(query.dateTo);
+        if (!isNaN(to.getTime())) {
+          to.setHours(23, 59, 59, 999);
+          billWhere.date = { ...billWhere.date, lte: to };
+        }
+      }
+    }
+
+    const where: any = {};
+    if (Object.keys(billWhere).length > 0) {
+      where.bill = billWhere;
+    }
+    if (query.search && query.search.trim()) {
+      const s = query.search.trim();
+      where.OR = [
+        { product: { name: { contains: s, mode: 'insensitive' } } },
+        { bill: { bill_number: { contains: s, mode: 'insensitive' } } },
+        { bill: { customer_name: { contains: s, mode: 'insensitive' } } },
+      ];
+    }
+
+    const [totalRecords, rows, aggregates, distinctProducts] = await Promise.all([
+      (prisma as any).bottleReturn.count({ where }),
+      (prisma as any).bottleReturn.findMany({
+        where,
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        orderBy: [{ bill: { date: 'desc' } }, { createdAt: 'desc' }],
+        include: {
+          bill: {
+            select: {
+              id: true,
+              bill_number: true,
+              date: true,
+              cashier_name: true,
+              customer_name: true,
+              payment_method: true,
+            },
+          },
+          product: {
+            select: {
+              id: true,
+              name: true,
+              litres: true,
+              bottle_volume: true,
+              return_bottle_price: true,
+            },
+          },
+        },
+      }),
+      (prisma as any).bottleReturn.aggregate({
+        where,
+        _sum: { quantity: true, total_return: true },
+      }),
+      (prisma as any).bottleReturn.findMany({
+        where,
+        distinct: ['productId'],
+        select: { productId: true },
+      }),
+    ]);
+
+    const data = (rows || []).map((r: any) => ({
+      id: r.id,
+      billId: r.billId,
+      billNumber: r.bill?.bill_number ?? '-',
+      billDate: r.bill?.date instanceof Date ? r.bill.date.toISOString() : String(r.bill?.date ?? r.createdAt),
+      cashierName: r.bill?.cashier_name ?? '-',
+      customerName: r.bill?.customer_name ?? null,
+      paymentMethod: r.bill?.payment_method ?? 'CASH',
+      productId: r.productId,
+      productName: r.product?.name ?? 'Unknown',
+      bottleSize:
+        r.product?.litres !== undefined && r.product?.bottle_volume
+          ? `${String(r.product.litres)} ${String(r.product.bottle_volume).toLowerCase()}`
+          : null,
+      quantity: Number(r.quantity ?? 0),
+      unitReturnPrice: String(r.unit_return_price ?? '0.00'),
+      defaultReturnPrice: String(r.product?.return_bottle_price ?? '0.00'),
+      totalReturn: String(r.total_return ?? '0.00'),
+    }));
+
+    return {
+      data,
+      summary: {
+        totalRecords,
+        totalBottles: Number(aggregates?._sum?.quantity ?? 0),
+        totalRefundAmount: Number(aggregates?._sum?.total_return ?? 0).toFixed(2),
+        uniqueProducts: (distinctProducts || []).length,
+      },
+      pagination: {
+        currentPage: page,
+        pageSize,
+        totalRecords,
+        totalPages: Math.max(1, Math.ceil(totalRecords / pageSize)),
+      },
+    };
   }
 }
 

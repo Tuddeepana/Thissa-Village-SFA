@@ -14,6 +14,8 @@ export type MyStockTableRow = {
   sellingPrice?: number; // selling price from product (nullable)
   bottle_size?: string | null; // constructed as litres + ' ' + bottle_volume
   barcode?: string | null; // barcode from product
+  isReturnable?: boolean;
+  returnBottlePrice?: number;
   status: 'InStock' | 'LowStock' | 'OutOfStock';
   lastUpdatedAt: string | null;
 };

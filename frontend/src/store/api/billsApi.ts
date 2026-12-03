@@ -46,6 +46,7 @@ interface BillApiResponse {
   date?: string;
   createdAt?: string;
   item_count?: number; // Added to match backend response
+  bottle_return_total?: string | number;
 }
 
 export interface BillCardSummary {
@@ -129,6 +130,7 @@ export const billsApiSlice = apiSlice.injectEndpoints({
             taxRate: 0,
             discount: 0,
             discountRate: 0,
+            bottleReturnTotal: Number(b.bottle_return_total || 0),
             total: Number(b.total || 0),
             customerName: b.customer_name,
             customerPhone: undefined,
@@ -206,12 +208,34 @@ export const billsApiSlice = apiSlice.injectEndpoints({
 
           const subtotalNum = Number(data.Subtotal ?? items.reduce((s: number, it) => s + it.subtotal, 0));
           const taxNum = Number(data.Tax ?? 0);
-          const totalNum = Number(data.Total ?? (subtotalNum + taxNum));
+          const bottleReturnTotalNum = Number(data.BottleReturnTotal ?? 0);
+          const bottleReturns = Array.isArray(data.BottleReturns)
+            ? data.BottleReturns.map((br: any) => ({
+                product: {
+                  id: br.productId || 'unknown',
+                  name: br.productName || 'Empty Bottle',
+                  category: '',
+                  price: 0,
+                  cost: 0,
+                  stock: 0,
+                  minStock: 0,
+                  createdAt: new Date(),
+                  updatedAt: new Date(),
+                },
+                quantity: Number(br.quantity || 0),
+                unitReturnPrice: Number(br.unit_return_price || 0),
+                defaultReturnPrice: Number(br.unit_return_price || 0),
+                subtotal: Number(br.total_return || 0),
+              }))
+            : [];
+          const totalNum = Number(data.Total ?? (subtotalNum + taxNum - bottleReturnTotalNum));
 
           return {
             id: data.id,
             billNumber: data.bill_number || data.billNo,
             items,
+            bottleReturns,
+            bottleReturnTotal: bottleReturnTotalNum,
             subtotal: subtotalNum,
             tax: taxNum,
             taxRate: items.length ? Math.round((taxNum / (subtotalNum || 1)) * 100) : 0,
@@ -244,6 +268,50 @@ export const billsApiSlice = apiSlice.injectEndpoints({
         const resp = response as { data?: Bill } | Bill;
         return (resp && typeof resp === 'object' && 'data' in resp && resp.data) ? resp.data : resp as Bill;
       },
+    }),
+
+    getBottleReturns: builder.query<{
+      summary: {
+        totalRecords: number;
+        totalBottles: number;
+        totalRefundAmount: string;
+        uniqueProducts: number;
+      };
+      data: Array<{
+        id: string;
+        billId: string;
+        billNumber: string;
+        billDate: string;
+        cashierName: string;
+        customerName?: string | null;
+        paymentMethod: string;
+        productId: string;
+        productName: string;
+        bottleSize?: string | null;
+        quantity: number;
+        unitReturnPrice: string;
+        defaultReturnPrice: string;
+        totalReturn: string;
+      }>;
+      pagination: {
+        currentPage: number;
+        pageSize: number;
+        totalRecords: number;
+        totalPages: number;
+      };
+    }, {
+      today?: boolean;
+      dateFrom?: string;
+      dateTo?: string;
+      search?: string;
+      page?: number;
+      pageSize?: number;
+    }>({
+      query: (params = {}) => ({
+        url: '/bills/bottle-returns',
+        params,
+      }),
+      providesTags: ['Bill'],
     }),
 
     updateBillPayment: builder.mutation<Bill, {
@@ -295,6 +363,7 @@ export const {
   useGetBillsQuery,
   useLazyGetBillsQuery,
   useGetBillByIdQuery,
+  useGetBottleReturnsQuery,
   useUpdateBillPaymentMutation,
   // Keep these available for future use
   useCreateBillMutation,
