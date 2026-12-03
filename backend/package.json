@@ -1,6 +1,6 @@
 {
   "name": "vinopos-backend",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "VinoPOS Pro Backend API with Prisma and PostgreSQL",
   "main": "dist/index.js",
   "scripts": {

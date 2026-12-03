@@ -19,6 +19,7 @@ import {
 import {
   Sidebar,
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
@@ -26,6 +27,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
+import { APP_VERSION } from "@/utils/constants";
 
 const sfaItems = [
   { title: "Dashboard", url: "/dashboard", icon: LayoutDashboard },
@@ -95,6 +97,14 @@ export function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
+      <SidebarFooter className="border-t px-4 py-3">
+        <div className="flex items-center justify-between text-xs text-muted-foreground">
+          <span>Tissa Village</span>
+          <span className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[11px]">
+            v{APP_VERSION}
+          </span>
+        </div>
+      </SidebarFooter>
     </Sidebar>
   );
 }
