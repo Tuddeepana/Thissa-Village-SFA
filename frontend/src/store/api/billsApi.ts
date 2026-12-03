@@ -293,6 +293,7 @@ export const billsApiSlice = apiSlice.injectEndpoints({
 
 export const {
   useGetBillsQuery,
+  useLazyGetBillsQuery,
   useGetBillByIdQuery,
   useUpdateBillPaymentMutation,
   // Keep these available for future use

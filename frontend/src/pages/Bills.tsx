@@ -47,9 +47,11 @@ import {
   Keyboard,
 } from "lucide-react";
 import { format } from "date-fns";
+import { toast } from "sonner";
 import { Bill } from "@/types/pos";
 import {
   useGetBillsQuery,
+  useLazyGetBillsQuery,
   useGetBillByIdQuery,
   useUpdateBillPaymentMutation
 } from "@/store/api/billsApi";
@@ -92,6 +94,8 @@ const Bills = () => {
   });
 
   const [updateBillPayment] = useUpdateBillPaymentMutation();
+  const [fetchBillsPage] = useLazyGetBillsQuery();
+  const [isExporting, setIsExporting] = useState(false);
 
   // Extract data from RTK Query response and memoize
   const bills = useMemo(() => billsData?.items ?? [], [billsData?.items]);
@@ -273,6 +277,120 @@ const Bills = () => {
     return () => window.removeEventListener('keydown', handleKeyPress);
   }, [navigate, isViewDialogOpen, isPaymentDialogOpen]);
 
+  const handleExportCSV = async () => {
+    if (isExporting) return;
+    setIsExporting(true);
+    try {
+      const allBills: Bill[] = [];
+      let page = 1;
+      let totalPagesToFetch = 1;
+
+      do {
+        const res = await fetchBillsPage({
+          page,
+          pageSize: 100,
+          dateFrom: filterToday ? undefined : (dateFrom || undefined),
+          dateTo: filterToday ? undefined : (dateTo || undefined),
+          today: filterToday ? true : undefined,
+          paymentMethod: paymentMethodFilter === "all" ? undefined : paymentMethodFilter.toUpperCase(),
+          search: searchQuery || undefined,
+        }).unwrap();
+
+        allBills.push(...(res.items || []));
+        totalPagesToFetch = res.totalPages || 1;
+        page += 1;
+      } while (page <= totalPagesToFetch);
+
+      if (allBills.length === 0) {
+        toast.info("No bills to export");
+        return;
+      }
+
+      const escapeCell = (value: string | number | undefined | null) =>
+        `"${String(value ?? "").replace(/"/g, '""')}"`;
+
+      const headers = [
+        "Bill ID",
+        "Date",
+        "Time",
+        "Customer",
+        "Items",
+        "Subtotal",
+        "Tax",
+        "Total",
+        "Payment Method",
+        "Amount Paid",
+        "Change",
+        "Credit Note",
+      ];
+
+      let sumSubtotal = 0;
+      let sumTax = 0;
+      let sumTotal = 0;
+
+      const rows = allBills.map((bill) => {
+        sumSubtotal += bill.subtotal;
+        sumTax += bill.tax;
+        sumTotal += bill.total;
+
+        return [
+          bill.billNumber || bill.id,
+          format(bill.createdAt, "yyyy-MM-dd"),
+          format(bill.createdAt, "HH:mm:ss"),
+          bill.customerName || "Walk-in",
+          bill.items.length,
+          bill.subtotal.toFixed(2),
+          bill.tax.toFixed(2),
+          bill.total.toFixed(2),
+          bill.paymentMethod.toUpperCase(),
+          bill.amountPaid.toFixed(2),
+          bill.change.toFixed(2),
+          bill.creditDescription || "",
+        ];
+      });
+
+      const totalRow = [
+        "TOTAL",
+        "",
+        "",
+        `${allBills.length} bills`,
+        "",
+        sumSubtotal.toFixed(2),
+        sumTax.toFixed(2),
+        sumTotal.toFixed(2),
+        "",
+        "",
+        "",
+        "",
+      ];
+
+      const csvContent = [
+        headers.map(escapeCell).join(","),
+        ...rows.map((row) => row.map(escapeCell).join(",")),
+        "",
+        totalRow.map(escapeCell).join(","),
+      ].join("\n");
+
+      const blob = new Blob(["\uFEFF" + csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.setAttribute("href", url);
+      link.setAttribute("download", `bills-${format(new Date(), "yyyy-MM-dd")}.csv`);
+      link.style.visibility = "hidden";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+
+      toast.success(`Exported ${allBills.length} bills to CSV`);
+    } catch (error) {
+      console.error("Failed to export bills CSV:", error);
+      toast.error("Failed to export bills CSV");
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   return (
     <div className="container mx-auto p-3 md:p-6 space-y-4 md:space-y-6">
       {/* Header */}
@@ -309,9 +427,14 @@ const Bills = () => {
               </div>
             </DialogContent>
           </Dialog>
-          <Button variant="outline" className="gap-2">
+          <Button
+            variant="outline"
+            className="gap-2"
+            onClick={handleExportCSV}
+            disabled={isExporting || isLoading}
+          >
             <Download className="h-4 w-4" />
-            Export Bills
+            {isExporting ? "Exporting..." : "Export Bills"}
           </Button>
         </div>
       </div>
