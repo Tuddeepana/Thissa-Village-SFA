@@ -66,5 +66,8 @@ export type CardSummary = {
   cash: string;
   card: string;
   credit: string;
+  cashBills: number;
+  cardBills: number;
+  creditBills: number;
   other?: Record<string, string>;
 };
