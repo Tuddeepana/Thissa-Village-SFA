@@ -189,7 +189,7 @@ class BillService {
 
     // payment method
     if (query.paymentMethod) {
-      where.payment_method = query.paymentMethod;
+      where.payment_method = { equals: query.paymentMethod, mode: 'insensitive' };
     }
 
     // date filters
@@ -216,8 +216,8 @@ class BillService {
       }
     }
 
-    // Fetch total count and paginated items
-    const [total, items] = await Promise.all([
+    // Fetch total count, paginated items, and card summary aggregates across all matching bills
+    const [total, items, groupedByPayment] = await Promise.all([
       (prisma as any).bill.count({ where }),
       (prisma as any).bill.findMany({
         where,
@@ -225,25 +225,49 @@ class BillService {
         take: pageSize,
         orderBy: { createdAt: 'desc' },
       }),
+      (prisma as any).bill.groupBy({
+        by: ['payment_method'],
+        where,
+        _count: { _all: true },
+        _sum: { total: true },
+      }),
     ]);
 
-    // Compute card summary aggregates (total revenue and by payment methods)
-    const totalAgg = await (prisma as any).bill.aggregate({ where, _sum: { total: true } });
-    const cashAgg = await (prisma as any).bill.aggregate({ where: { ...where, payment_method: 'CASH' }, _sum: { total: true } });
-    const cardAgg = await (prisma as any).bill.aggregate({ where: { ...where, payment_method: 'CARD' }, _sum: { total: true } });
-    const creditAgg = await (prisma as any).bill.aggregate({ where: { ...where, payment_method: 'CREDIT' }, _sum: { total: true } });
+    let totalRevenueNum = 0;
+    let cashSum = 0;
+    let cardSum = 0;
+    let creditSum = 0;
+    let cashBills = 0;
+    let cardBills = 0;
+    let creditBills = 0;
 
-    const totalRevenue = totalAgg?._sum?.total ? String(totalAgg._sum.total) : '0';
-    const cash = cashAgg?._sum?.total ? String(cashAgg._sum.total) : '0';
-    const card = cardAgg?._sum?.total ? String(cardAgg._sum.total) : '0';
-    const credit = creditAgg?._sum?.total ? String(creditAgg._sum.total) : '0';
+    for (const row of (groupedByPayment as any[]) || []) {
+      const method = String(row.payment_method || '').toUpperCase();
+      const count = Number(row._count?._all ?? 0);
+      const sum = Number(row._sum?.total ?? 0);
+
+      totalRevenueNum += sum;
+      if (method === 'CASH') {
+        cashSum += sum;
+        cashBills += count;
+      } else if (method === 'CARD') {
+        cardSum += sum;
+        cardBills += count;
+      } else if (method === 'CREDIT') {
+        creditSum += sum;
+        creditBills += count;
+      }
+    }
 
     const cardSummary: CardSummary = {
       totalBills: total,
-      totalRevenue,
-      cash,
-      card,
-      credit,
+      totalRevenue: totalRevenueNum.toFixed(2),
+      cash: cashSum.toFixed(2),
+      card: cardSum.toFixed(2),
+      credit: creditSum.toFixed(2),
+      cashBills,
+      cardBills,
+      creditBills,
     };
 
     // Normalize items to DTO shape

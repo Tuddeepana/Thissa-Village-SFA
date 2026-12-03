@@ -48,6 +48,17 @@ interface BillApiResponse {
   item_count?: number; // Added to match backend response
 }
 
+export interface BillCardSummary {
+  totalBills: number;
+  totalRevenue: string | number;
+  cash: string | number;
+  card: string | number;
+  credit: string | number;
+  cashBills?: number;
+  cardBills?: number;
+  creditBills?: number;
+}
+
 interface PaginationResponse {
   currentPage?: number;
   pageSize?: number;
@@ -63,13 +74,14 @@ export const billsApiSlice = apiSlice.injectEndpoints({
       limit: number;
       total: number;
       totalPages: number;
+      card?: BillCardSummary;
     }, BillListQuery>({
       query: (params = {}) => ({
         url: '/bills',
         params,
       }),
       providesTags: ['Bill'],
-      transformResponse: (response: { billsResponse?: { data?: BillApiResponse[]; pagination?: PaginationResponse }; data?: BillApiResponse[] }) => {
+      transformResponse: (response: { card?: BillCardSummary; billsResponse?: { data?: BillApiResponse[]; pagination?: PaginationResponse }; data?: BillApiResponse[] }) => {
         // Backend returns: { success: true, card: {...}, billsResponse: { data: [...], pagination: {...} } }
         const billsResponse = response?.billsResponse || { data: response?.data || [], pagination: {} };
         const items = billsResponse.data || [];
@@ -138,8 +150,9 @@ export const billsApiSlice = apiSlice.injectEndpoints({
           items: mappedItems,
           page: pagination.currentPage || 1,
           limit: pagination.pageSize || 10,
-          total: pagination.totalRecords || mappedItems.length,
-          totalPages: pagination.totalPages || Math.max(1, Math.ceil((pagination.totalRecords || mappedItems.length) / (pagination.pageSize || 10)))
+          total: pagination.totalRecords ?? mappedItems.length,
+          totalPages: pagination.totalPages || Math.max(1, Math.ceil((pagination.totalRecords ?? mappedItems.length) / (pagination.pageSize || 10))),
+          card: response?.card,
         };
       },
     }),

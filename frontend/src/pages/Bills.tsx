@@ -84,10 +84,10 @@ const Bills = () => {
   } = useGetBillsQuery({
     page: currentPage,
     pageSize: itemsPerPage, // Changed from 'limit' to match backend
-    dateFrom: filterToday ? undefined : dateFrom,
-    dateTo: filterToday ? undefined : dateTo,
+    dateFrom: filterToday ? undefined : (dateFrom || undefined),
+    dateTo: filterToday ? undefined : (dateTo || undefined),
     today: filterToday ? true : undefined, // Added to match backend
-    paymentMethod: paymentMethodFilter === "all" ? undefined : paymentMethodFilter,
+    paymentMethod: paymentMethodFilter === "all" ? undefined : paymentMethodFilter.toUpperCase(),
     search: searchQuery || undefined,
   });
 
@@ -96,6 +96,7 @@ const Bills = () => {
   // Extract data from RTK Query response and memoize
   const bills = useMemo(() => billsData?.items ?? [], [billsData?.items]);
   const totalRecords = billsData?.total ?? 0;
+  const serverCard = billsData?.card;
 
   // Dialog state
   const [selectedBill, setSelectedBill] = useState<Bill | null>(null);
@@ -135,15 +136,25 @@ const Bills = () => {
   const totalPages = Math.max(1, Math.ceil((totalRecords || 0) / itemsPerPage));
   const paginatedBills = bills; // RTK Query already returns paginated results
 
-  // Statistics - memoized to avoid recalculation
+  // Statistics - use server card summary across all matching bills (not paginated slice)
   const stats = useMemo(() => {
-    const totalRevenue = bills.reduce((sum, b) => sum + b.total, 0);
-    const totalBills = totalRecords || bills.length;
-    const cashBills = bills.filter((b) => b.paymentMethod === 'cash').length;
-    const cardBills = bills.filter((b) => b.paymentMethod === 'card').length;
-    const creditBills = bills.filter((b) => b.paymentMethod === 'credit').length;
+    const totalRevenue = serverCard
+      ? Number(serverCard.totalRevenue || 0)
+      : bills.reduce((sum, b) => sum + b.total, 0);
+    const totalBills = serverCard
+      ? (serverCard.totalBills ?? totalRecords)
+      : (totalRecords || bills.length);
+    const cashBills = serverCard?.cashBills !== undefined
+      ? serverCard.cashBills
+      : bills.filter((b) => b.paymentMethod === 'cash').length;
+    const cardBills = serverCard?.cardBills !== undefined
+      ? serverCard.cardBills
+      : bills.filter((b) => b.paymentMethod === 'card').length;
+    const creditBills = serverCard?.creditBills !== undefined
+      ? serverCard.creditBills
+      : bills.filter((b) => b.paymentMethod === 'credit').length;
     return { totalRevenue, totalBills, cashBills, cardBills, creditBills };
-  }, [bills, totalRecords]);
+  }, [serverCard, bills, totalRecords]);
 
   // Clear all filters
   const clearFilters = () => {
