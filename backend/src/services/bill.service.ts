@@ -2,6 +2,7 @@ import prisma from '../lib/prisma';
 import type { BillCreateInput, BillDTO, BillCreateWithItemsInput, BillListQuery, PaginatedResult, CardSummary } from '../types/bill.types';
 import type { InventoryDTO } from '../types/inventory.types';
 import { inventoryService } from './inventory.service';
+import { shotBottleService } from './shot-bottle.service';
 
 function formatBillNumber(seq: number): string {
   // B-000000000001 (12 digits)
@@ -55,6 +56,7 @@ class BillService {
     const result = await (prisma as any).$transaction(
       async (tx: any) => {
         const bottleReturnsInput = input.bottleReturns ?? [];
+        const shotItemsInput = input.shotItems ?? [];
         const computedBottleReturnTotal = bottleReturnsInput.reduce((sum, br) => {
           const unitPrice = typeof br.unitReturnPrice === 'number' ? br.unitReturnPrice : Number(br.unitReturnPrice);
           return sum + unitPrice * br.quantity;
@@ -102,6 +104,10 @@ class BillService {
             )
           : [];
 
+        if (shotItemsInput.length > 0) {
+          await shotBottleService.recordShotSales(shotItemsInput, billWithNumber.id, tx);
+        }
+
         if (bottleReturnsInput.length > 0) {
           await tx.bottleReturn.createMany({
             data: bottleReturnsInput.map((br) => {
@@ -130,13 +136,14 @@ class BillService {
       where: { id },
       include: {
         inventoryRecords: { include: { product: { include: { category: true } } } },
+        shotItems: { include: { product: { include: { category: true } } } },
         bottleReturns: { include: { product: { select: { name: true, litres: true, bottle_volume: true } } } },
       },
     });
     if (!bill) return null;
 
     // Map inventory records to item DTOs
-    const items = (bill.inventoryRecords || []).map((rec: any) => ({
+    const bottleItems = (bill.inventoryRecords || []).map((rec: any) => ({
       productId: rec.productId,
       name: rec.product?.name ?? null,
       categoryName: rec.product?.category?.name ?? null,
@@ -145,7 +152,22 @@ class BillService {
       cost_price: rec.product?.cost_price !== undefined ? String(rec.product.cost_price) : null,
       selling_price: rec.product?.selling_price !== undefined ? String(rec.product.selling_price) : null,
       quantity_moved: rec.quantity_moved,
+      is_shot: false,
     }));
+
+    const shotItemsMapped = (bill.shotItems || []).map((si: any) => ({
+      productId: si.productId,
+      name: si.product?.name ? `${si.product.name} (Shot)` : 'Shot',
+      categoryName: si.product?.category?.name ?? null,
+      litres: si.product?.litres !== undefined ? String(si.product.litres) : null,
+      bottle_volume: si.product?.bottle_volume ?? null,
+      cost_price: null,
+      selling_price: si.shot_price !== undefined ? String(si.shot_price) : null,
+      quantity_moved: -Math.abs(Number(si.quantity) || 0),
+      is_shot: true,
+    }));
+
+    const items = [...bottleItems, ...shotItemsMapped];
 
     // Try compute subtotal from item selling prices when available
     let subtotalFromItems = 0;

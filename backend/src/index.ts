@@ -13,6 +13,7 @@ import mystockRoutes from './routes/mystock.routes';
 import dashboardRoutes from './routes/dashboard.routes';
 import salesSummaryRoutes from './routes/sales-summary.routes';
 import backupRoutes from './routes/backup.routes';
+import shotBottleRoutes from './routes/shot-bottle.routes';
 import { errorHandler, notFoundHandler } from './middleware/error.middleware';
 
 // Load environment variables
@@ -58,6 +59,7 @@ app.use('/api/mystock', mystockRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/sales-summary', salesSummaryRoutes);
 app.use('/api/backup', backupRoutes);
+app.use('/api/shot-bottles', shotBottleRoutes);
 
 
 // Health check

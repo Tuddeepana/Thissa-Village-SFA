@@ -84,6 +84,9 @@ const POS = () => {
           bottleVolume: r.bottle_size ?? undefined,
           isReturnable: Boolean(r.isReturnable),
           returnBottlePrice: r.returnBottlePrice ?? 0,
+          isShotEnabled: Boolean(r.isShotEnabled),
+          shotsPerBottle: r.shotsPerBottle ?? 0,
+          shotSellingPrice: r.shotSellingPrice ?? 0,
           barcode: r.barcode ?? undefined,
           image: undefined,
           description: undefined,
@@ -243,7 +246,7 @@ const POS = () => {
       return;
     }
 
-    const existingItem = billItems.find((item) => item.product.id === product.id);
+    const existingItem = billItems.find((item) => item.product.id === product.id && !item.isShot);
 
     if (existingItem) {
       // Check if we can add more
@@ -251,46 +254,72 @@ const POS = () => {
         toast.error("Cannot add more than available stock!");
         return;
       }
-      handleUpdateQuantity(product.id, existingItem.quantity + 1);
+      handleUpdateQuantity(product.id, existingItem.quantity + 1, false);
     } else {
       // Add new item
       const newItem: BillItem = {
         product,
         quantity: 1,
         subtotal: product.price,
+        isShot: false,
       };
       setBillItems([...billItems, newItem]);
       toast.success(`${product.name} added to bill`);
     }
   };
 
-  const handleUpdateQuantity = (productId: string, newQuantity: number) => {
+  const handleAddShot = (product: Product) => {
+    if (!product.isShotEnabled || !product.shotSellingPrice) {
+      toast.error("Shot selling is not configured for this product");
+      return;
+    }
+
+    const shotPrice = Number(product.shotSellingPrice);
+    const existingShot = billItems.find((item) => item.product.id === product.id && item.isShot);
+
+    if (existingShot) {
+      handleUpdateQuantity(product.id, existingShot.quantity + 1, true);
+    } else {
+      const newItem: BillItem = {
+        product,
+        quantity: 1,
+        subtotal: shotPrice,
+        isShot: true,
+      };
+      setBillItems([...billItems, newItem]);
+      toast.success(`${product.name} (Shot) added to bill`);
+    }
+  };
+
+  const handleUpdateQuantity = (productId: string, newQuantity: number, isShot = false) => {
     if (newQuantity < 1) return;
 
-    const item = billItems.find((item) => item.product.id === productId);
+    const item = billItems.find((item) => item.product.id === productId && Boolean(item.isShot) === isShot);
     if (!item) return;
 
-    // Only check stock for bar items
-    if (item.product.source === 'bar' && newQuantity > item.product.stock) {
+    // Only check stock for whole-bottle bar items (shots are tracked via open shot bottles)
+    if (!isShot && item.product.source === 'bar' && newQuantity > item.product.stock) {
       toast.error("Cannot exceed available stock!");
       return;
     }
 
+    const unitPrice = isShot ? Number(item.product.shotSellingPrice ?? item.product.price) : item.product.price;
+
     setBillItems(
       billItems.map((item) =>
-        item.product.id === productId
+        item.product.id === productId && Boolean(item.isShot) === isShot
           ? {
               ...item,
               quantity: newQuantity,
-              subtotal: item.product.price * newQuantity,
+              subtotal: unitPrice * newQuantity,
             }
           : item
       )
     );
   };
 
-  const handleRemoveItem = (productId: string) => {
-    setBillItems(billItems.filter((item) => item.product.id !== productId));
+  const handleRemoveItem = (productId: string, isShot = false) => {
+    setBillItems(billItems.filter((item) => !(item.product.id === productId && Boolean(item.isShot) === isShot)));
     toast.info("Item removed from bill");
   };
 
@@ -393,10 +422,19 @@ const POS = () => {
       balance_given: Number(change.toFixed(2)),
       tax: Number(tax.toFixed(2)),
       bottle_return_total: Number(bottleReturnTotal.toFixed(2)),
-      items: billItems.map((bi) => ({
-        productId: bi.product.id,
-        quantityMoved: bi.quantity,
-      })),
+      items: billItems
+        .filter((bi) => !bi.isShot)
+        .map((bi) => ({
+          productId: bi.product.id,
+          quantityMoved: bi.quantity,
+        })),
+      shotItems: billItems
+        .filter((bi) => bi.isShot)
+        .map((bi) => ({
+          productId: bi.product.id,
+          quantity: bi.quantity,
+          shotPrice: Number((bi.product.shotSellingPrice ?? bi.product.price).toFixed(2)),
+        })),
       bottleReturns: bottleReturns.map((br) => ({
         productId: br.product.id,
         quantity: br.quantity,
@@ -411,7 +449,7 @@ const POS = () => {
         const createdBillNumber = res?.data?.data?.bill?.bill_number || res?.data?.data?.billNumber || res?.data?.data?.bill_number || billNumber;
         // Update stock levels locally
         const updatedProducts = products.map((product) => {
-          const billItem = billItems.find((item) => item.product.id === product.id);
+          const billItem = billItems.find((item) => item.product.id === product.id && !item.isShot);
           if (billItem) {
             const newStock = product.stock - billItem.quantity;
             return {
@@ -577,6 +615,7 @@ const POS = () => {
                   ref={searchInputRef}
                   products={displayProducts}
                   onAddProduct={handleAddProduct}
+                  onAddShot={handleAddShot}
                   searchQuery={searchQuery}
                   onSearchChange={setSearchQuery}
                 />

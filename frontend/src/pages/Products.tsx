@@ -112,6 +112,9 @@ const Products = () => {
     const [editingBarcode, setEditingBarcode] = useState("");
     const [editingIsReturnable, setEditingIsReturnable] = useState(false);
     const [editingReturnBottlePrice, setEditingReturnBottlePrice] = useState<number | "">("");
+    const [editingIsShotEnabled, setEditingIsShotEnabled] = useState(false);
+    const [editingShotsPerBottle, setEditingShotsPerBottle] = useState<number | "">("");
+    const [editingShotSellingPrice, setEditingShotSellingPrice] = useState<number | "">("");
 
     // Controlled form state for minimal add form
     const [newName, setNewName] = useState("");
@@ -124,6 +127,9 @@ const Products = () => {
     const [newBarcode, setNewBarcode] = useState(""); // New state for barcode
     const [newIsReturnable, setNewIsReturnable] = useState(false);
     const [newReturnBottlePrice, setNewReturnBottlePrice] = useState<number | "">("");
+    const [newIsShotEnabled, setNewIsShotEnabled] = useState(false);
+    const [newShotsPerBottle, setNewShotsPerBottle] = useState<number | "">("");
+    const [newShotSellingPrice, setNewShotSellingPrice] = useState<number | "">("");
 
     const handleDelete = async (id: string) => {
         try {
@@ -158,6 +164,11 @@ const Products = () => {
         setEditingReturnBottlePrice(
             product.return_bottle_price !== undefined ? Number.parseFloat(product.return_bottle_price) : 0
         );
+        setEditingIsShotEnabled(Boolean(product.is_shot_enabled));
+        setEditingShotsPerBottle(product.shots_per_bottle ?? 0);
+        setEditingShotSellingPrice(
+            product.shot_selling_price !== undefined ? Number.parseFloat(product.shot_selling_price) : 0
+        );
     };
 
     const cancelEditing = () => {
@@ -170,6 +181,9 @@ const Products = () => {
         setEditingBarcode(""); // Clear barcode on cancel
         setEditingIsReturnable(false);
         setEditingReturnBottlePrice("");
+        setEditingIsShotEnabled(false);
+        setEditingShotsPerBottle("");
+        setEditingShotSellingPrice("");
     };
 
     const saveEditing = async () => {
@@ -178,6 +192,8 @@ const Products = () => {
         const costPriceNum = typeof editingCostPrice === "number" ? editingCostPrice : Number.parseFloat(String(editingCostPrice || "0"));
         const sellingPriceNum = typeof editingSellingPrice === "number" ? editingSellingPrice : Number.parseFloat(String(editingSellingPrice || "0"));
         const returnBottlePriceNum = typeof editingReturnBottlePrice === "number" ? editingReturnBottlePrice : Number.parseFloat(String(editingReturnBottlePrice || "0"));
+        const shotsPerBottleNum = typeof editingShotsPerBottle === "number" ? editingShotsPerBottle : Number.parseInt(String(editingShotsPerBottle || "0"), 10);
+        const shotSellingPriceNum = typeof editingShotSellingPrice === "number" ? editingShotSellingPrice : Number.parseFloat(String(editingShotSellingPrice || "0"));
         const litresStr = String(editingBottleSize).trim() || "0";
         const unitToEnum = (unit: string) => (String(unit).toLowerCase() === "l" ? "L" : "ML");
         const bottle_volume = unitToEnum(editingBottleUnit);
@@ -193,6 +209,9 @@ const Products = () => {
                     barcode: editingBarcode.trim() || null,
                     is_returnable: editingIsReturnable,
                     return_bottle_price: editingIsReturnable && !Number.isNaN(returnBottlePriceNum) ? returnBottlePriceNum.toFixed(2) : "0.00",
+                    is_shot_enabled: editingIsShotEnabled,
+                    shots_per_bottle: editingIsShotEnabled && !Number.isNaN(shotsPerBottleNum) ? Math.max(0, shotsPerBottleNum) : 0,
+                    shot_selling_price: editingIsShotEnabled && !Number.isNaN(shotSellingPriceNum) ? shotSellingPriceNum.toFixed(2) : "0.00",
                 }
             }).unwrap();
             toast({ title: "Updated", description: "Product details updated" });
@@ -205,6 +224,9 @@ const Products = () => {
             setEditingBarcode("");
             setEditingIsReturnable(false);
             setEditingReturnBottlePrice("");
+            setEditingIsShotEnabled(false);
+            setEditingShotsPerBottle("");
+            setEditingShotSellingPrice("");
         } catch (e: unknown) {
             const error = e as { data?: { message?: string } };
             toast({ title: "Error", description: error?.data?.message ?? "Failed to update product" });
@@ -222,6 +244,9 @@ const Products = () => {
         setNewBarcode("");
         setNewIsReturnable(false);
         setNewReturnBottlePrice("");
+        setNewIsShotEnabled(false);
+        setNewShotsPerBottle("");
+        setNewShotSellingPrice("");
     };
 
     const handleAddSubmit = async (e: React.FormEvent) => {
@@ -244,6 +269,16 @@ const Products = () => {
         const costPrice = typeof newCostPrice === "number" ? newCostPrice : Number.parseFloat(String(newCostPrice || "0"));
         const sellingPrice = typeof newSellingPrice === "number" ? newSellingPrice : Number.parseFloat(String(newSellingPrice || "0"));
         const returnBottlePrice = typeof newReturnBottlePrice === "number" ? newReturnBottlePrice : Number.parseFloat(String(newReturnBottlePrice || "0"));
+        const shotsPerBottle = typeof newShotsPerBottle === "number" ? newShotsPerBottle : Number.parseInt(String(newShotsPerBottle || "0"), 10);
+        const shotSellingPrice = typeof newShotSellingPrice === "number" ? newShotSellingPrice : Number.parseFloat(String(newShotSellingPrice || "0"));
+        if (newIsShotEnabled && (Number.isNaN(shotsPerBottle) || shotsPerBottle <= 0)) {
+            toast({ title: "Validation", description: "Shots per bottle must be greater than 0 when shot selling is enabled" });
+            return;
+        }
+        if (newIsShotEnabled && (Number.isNaN(shotSellingPrice) || shotSellingPrice <= 0)) {
+            toast({ title: "Validation", description: "Shot selling price must be greater than 0 when shot selling is enabled" });
+            return;
+        }
         const unitToEnum = (unit: string) => (String(unit).toLowerCase() === "l" ? "L" : "ML");
         const bottle_volume = unitToEnum(newBottleUnit);
         const litresStr = String(newBottleSize).trim() || "0";
@@ -260,6 +295,9 @@ const Products = () => {
                 barcode: newBarcode.trim() || null,
                 is_returnable: newIsReturnable,
                 return_bottle_price: newIsReturnable && !Number.isNaN(returnBottlePrice) ? returnBottlePrice.toFixed(2) : "0.00",
+                is_shot_enabled: newIsShotEnabled,
+                shots_per_bottle: newIsShotEnabled && !Number.isNaN(shotsPerBottle) ? Math.max(0, shotsPerBottle) : 0,
+                shot_selling_price: newIsShotEnabled && !Number.isNaN(shotSellingPrice) ? shotSellingPrice.toFixed(2) : "0.00",
             }).unwrap();
             toast({ title: "Added", description: "Product added successfully" });
             resetForm();
@@ -416,6 +454,56 @@ const Products = () => {
                                 )}
                             </div>
 
+                            <div className="rounded-lg border p-3 space-y-3 bg-muted/30">
+                                <div className="flex items-center justify-between">
+                                    <div>
+                                        <Label htmlFor="isShotEnabled" className="text-sm font-medium">Shot-Wise Selling</Label>
+                                        <p className="text-xs text-muted-foreground">
+                                            Allow selling this bottle by individual shots at POS
+                                        </p>
+                                    </div>
+                                    <Switch
+                                        id="isShotEnabled"
+                                        checked={newIsShotEnabled}
+                                        onCheckedChange={setNewIsShotEnabled}
+                                    />
+                                </div>
+                                {newIsShotEnabled && (
+                                    <div className="grid grid-cols-2 gap-3">
+                                        <div className="space-y-2">
+                                            <Label htmlFor="shotsPerBottle">Shots per Bottle</Label>
+                                            <Input
+                                                id="shotsPerBottle"
+                                                type="number"
+                                                min="1"
+                                                step="1"
+                                                placeholder="e.g., 15"
+                                                value={newShotsPerBottle === "" ? "" : String(newShotsPerBottle)}
+                                                onChange={(e) => {
+                                                    const val = e.target.value;
+                                                    setNewShotsPerBottle(val === "" ? "" : Number(val));
+                                                }}
+                                            />
+                                        </div>
+                                        <div className="space-y-2">
+                                            <Label htmlFor="shotSellingPrice">Shot Price (Rs.)</Label>
+                                            <Input
+                                                id="shotSellingPrice"
+                                                type="number"
+                                                min="0"
+                                                step="0.01"
+                                                placeholder="e.g., 350.00"
+                                                value={newShotSellingPrice === "" ? "" : String(newShotSellingPrice)}
+                                                onChange={(e) => {
+                                                    const val = e.target.value;
+                                                    setNewShotSellingPrice(val === "" ? "" : Number(val));
+                                                }}
+                                            />
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+
                             <Button type="submit" className="w-full" disabled={isCreating}>
                                 {isCreating ? "Adding..." : "Add Product"}
                             </Button>
@@ -499,15 +587,16 @@ const Products = () => {
                                 <TableHead>Selling Price</TableHead>
                                 <TableHead>Low Stock Alert</TableHead>
                                 <TableHead>Bottle Return</TableHead>
+                                <TableHead>Shot Setup</TableHead>
                                 <TableHead className="text-right">Actions</TableHead>
                             </TableRow>
                         </TableHeader>
                         <TableBody>
                             {productsLoading || (productsFetching && editingId === null) ? (
-                                <TableLoadingState colSpan={9} message="Loading products..." />
+                                <TableLoadingState colSpan={10} message="Loading products..." />
                             ) : productsError ? (
                                 <TableRow>
-                                    <TableCell colSpan={9} className="text-center py-8">
+                                    <TableCell colSpan={10} className="text-center py-8">
                                         <div className="flex flex-col items-center gap-3 text-muted-foreground">
                                             <p className="text-sm text-destructive">
                                                 {(productsQueryError as { data?: { message?: string } })?.data?.message ?? "Failed to load products"}
@@ -520,7 +609,7 @@ const Products = () => {
                                 </TableRow>
                             ) : products.length === 0 ? (
                                 <TableRow>
-                                    <TableCell colSpan={9} className="text-center py-8 text-muted-foreground">
+                                    <TableCell colSpan={10} className="text-center py-8 text-muted-foreground">
                                         No products found
                                     </TableCell>
                                 </TableRow>
@@ -633,6 +722,52 @@ const Products = () => {
                                         ) : product.is_returnable ? (
                                             <Badge variant="secondary">
                                                 Return: Rs. {Number(product.return_bottle_price ?? 0).toFixed(2)}
+                                            </Badge>
+                                        ) : (
+                                            <span className="text-muted-foreground">-</span>
+                                        )}
+                                    </TableCell>
+                                    <TableCell>
+                                        {editingId === product.id ? (
+                                            <div className="flex items-center gap-2">
+                                                <Switch
+                                                    checked={editingIsShotEnabled}
+                                                    onCheckedChange={setEditingIsShotEnabled}
+                                                />
+                                                {editingIsShotEnabled && (
+                                                    <div className="flex items-center gap-1">
+                                                        <Input
+                                                            className="w-16"
+                                                            type="number"
+                                                            min="1"
+                                                            step="1"
+                                                            placeholder="Shots"
+                                                            title="Shots per bottle"
+                                                            value={editingShotsPerBottle === "" ? "" : String(editingShotsPerBottle)}
+                                                            onChange={(e) => {
+                                                                const val = e.target.value;
+                                                                setEditingShotsPerBottle(val === "" ? "" : Number(val));
+                                                            }}
+                                                        />
+                                                        <Input
+                                                            className="w-24"
+                                                            type="number"
+                                                            min="0"
+                                                            step="0.01"
+                                                            placeholder="Shot Rs"
+                                                            title="Shot selling price"
+                                                            value={editingShotSellingPrice === "" ? "" : String(editingShotSellingPrice)}
+                                                            onChange={(e) => {
+                                                                const val = e.target.value;
+                                                                setEditingShotSellingPrice(val === "" ? "" : Number(val));
+                                                            }}
+                                                        />
+                                                    </div>
+                                                )}
+                                            </div>
+                                        ) : product.is_shot_enabled ? (
+                                            <Badge variant="outline" className="whitespace-nowrap">
+                                                {product.shots_per_bottle ?? 0} shots @ Rs. {Number(product.shot_selling_price ?? 0).toFixed(2)}
                                             </Badge>
                                         ) : (
                                             <span className="text-muted-foreground">-</span>

@@ -10,19 +10,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Search, Plus, AlertTriangle } from "lucide-react";
+import { Search, Plus, AlertTriangle, Wine } from "lucide-react";
 import { Product } from "@/types/pos";
 import { toast } from "sonner";
 
 interface ProductSearchProps {
   products: Product[];
   onAddProduct: (product: Product) => void;
+  onAddShot?: (product: Product) => void;
   searchQuery?: string;
   onSearchChange?: (query: string) => void;
 }
 
 export const ProductSearch = forwardRef<HTMLInputElement, ProductSearchProps>(
-  ({ products, onAddProduct, searchQuery: externalSearchQuery, onSearchChange }, ref) => {
+  ({ products, onAddProduct, onAddShot, searchQuery: externalSearchQuery, onSearchChange }, ref) => {
   const [internalSearchQuery, setInternalSearchQuery] = useState("");
   const searchQuery = externalSearchQuery !== undefined ? externalSearchQuery : internalSearchQuery;
   const setSearchQuery = onSearchChange || setInternalSearchQuery;
@@ -330,9 +331,26 @@ export const ProductSearch = forwardRef<HTMLInputElement, ProductSearchProps>(
                       className="h-7 md:h-8 text-xs md:text-sm px-2 md:px-3"
                     >
                       <Plus className="h-3 w-3 md:h-4 md:w-4 mr-0.5 md:mr-1" />
-                      Add
+                      {product.isShotEnabled ? "Bottle" : "Add"}
                     </Button>
                   </div>
+
+                  {product.isShotEnabled && onAddShot && (
+                    <div className="flex justify-between items-center gap-2 pt-1 border-t border-dashed">
+                      <span className="text-xs font-semibold text-amber-600 dark:text-amber-400">
+                        Shot: Rs. {(product.shotSellingPrice ?? 0).toFixed(2)}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => onAddShot(product)}
+                        className="h-7 text-xs px-2"
+                      >
+                        <Wine className="h-3 w-3 mr-1" />
+                        Add Shot
+                      </Button>
+                    </div>
+                  )}
 
                   {isOutOfStock(product) && (
                     <p className="text-[10px] md:text-xs text-red-500 font-medium">

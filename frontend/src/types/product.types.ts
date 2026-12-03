@@ -10,6 +10,9 @@ export type Product = {
   low_stock: number;
   is_returnable?: boolean;
   return_bottle_price?: string;
+  is_shot_enabled?: boolean;
+  shots_per_bottle?: number;
+  shot_selling_price?: string;
   categoryId: string;
   categoryName?: string;
   createdAt?: string;
@@ -27,6 +30,9 @@ export type CreateProductPayload = {
   low_stock: number;
   is_returnable?: boolean;
   return_bottle_price?: string;
+  is_shot_enabled?: boolean;
+  shots_per_bottle?: number;
+  shot_selling_price?: string;
   categoryId: string;
   bottle_volume?: 'L' | 'ML' | string;
 };
@@ -41,6 +47,9 @@ export type UpdateProductPayload = Partial<{
   low_stock: number;
   is_returnable: boolean;
   return_bottle_price: string;
+  is_shot_enabled: boolean;
+  shots_per_bottle: number;
+  shot_selling_price: string;
   categoryId: string;
   bottle_volume?: 'L' | 'ML' | string;
 }>;

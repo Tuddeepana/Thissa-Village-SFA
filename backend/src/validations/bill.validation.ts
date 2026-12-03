@@ -5,6 +5,12 @@ export const billItemSchema = z.object({
   quantityMoved: z.number().int().positive(), // will be negated when writing to inventory
 });
 
+export const billShotItemSchema = z.object({
+  productId: z.string().uuid(),
+  quantity: z.number().int().positive(),
+  shotPrice: z.coerce.number().min(0).optional(),
+});
+
 export const bottleReturnSchema = z.object({
   productId: z.string().uuid(),
   quantity: z.number().int().positive(),
@@ -30,11 +36,15 @@ export const createBillSchema = z.object({
 export const createBillWithItemsSchema = createBillSchema
   .extend({
     items: z.array(billItemSchema),
+    shotItems: z.array(billShotItemSchema).optional(),
     bottleReturns: z.array(bottleReturnSchema).optional(),
   })
   .refine(
-    (data) => data.items.length > 0 || (data.bottleReturns && data.bottleReturns.length > 0),
-    { message: 'Bill must have at least one item or one bottle return', path: ['items'] }
+    (data) =>
+      data.items.length > 0 ||
+      (data.shotItems && data.shotItems.length > 0) ||
+      (data.bottleReturns && data.bottleReturns.length > 0),
+    { message: 'Bill must have at least one item, shot item, or bottle return', path: ['items'] }
   );
 
 export const billQuerySchema = z

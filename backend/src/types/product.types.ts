@@ -12,6 +12,9 @@ export interface ProductDTO {
   low_stock: number;
   is_returnable: boolean;
   return_bottle_price: string; // Decimal
+  is_shot_enabled: boolean;
+  shots_per_bottle: number;
+  shot_selling_price: string; // Decimal
   categoryId: string;
   categoryName?: string;
   createdAt: Date;
@@ -29,6 +32,9 @@ export type ProductCreateInput = {
   low_stock: number;
   is_returnable?: boolean;
   return_bottle_price?: number | string;
+  is_shot_enabled?: boolean;
+  shots_per_bottle?: number;
+  shot_selling_price?: number | string;
   categoryId: string;
 };
 
@@ -43,6 +49,9 @@ export type ProductUpdateInput = Partial<{
   low_stock: number;
   is_returnable: boolean;
   return_bottle_price: number | string;
+  is_shot_enabled: boolean;
+  shots_per_bottle: number;
+  shot_selling_price: number | string;
   categoryId: string;
 }>;
 

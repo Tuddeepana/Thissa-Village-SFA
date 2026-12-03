@@ -16,6 +16,7 @@ import MyStock from "./pages/MyStock";
 import POS from "./pages/POS";
 import Bills from "./pages/Bills";
 import BottleReturns from "./pages/BottleReturns";
+import ShotBottles from "./pages/ShotBottles";
 import SalesSummary from "./pages/SalesSummary";
 import Users from "./pages/Users";
 import Profile from "./pages/Profile";
@@ -73,6 +74,7 @@ const App = () => (
             <Route path="pos" element={<POS />} />
             <Route path="bills" element={<Bills />} />
             <Route path="bottle-returns" element={<BottleReturns />} />
+            <Route path="shot-bottles" element={<ShotBottles />} />
             <Route path="sales-summary" element={<SalesSummary />} />
             <Route path="users" element={<Users />} />
             <Route path="profile" element={<Profile />} />

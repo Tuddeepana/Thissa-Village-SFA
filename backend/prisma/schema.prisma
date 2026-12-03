@@ -26,6 +26,11 @@ enum PaidStatus {
   PENDING
 }
 
+enum ShotBottleStatus {
+  OPEN
+  COMPLETED
+}
+
 model User {
   id        String   @id @default(uuid())
   email     String   @unique
@@ -66,6 +71,9 @@ model Product {
   bottle_volume       BottleVolume @default(ML)
   is_returnable       Boolean      @default(false)
   return_bottle_price Decimal      @default(0) @db.Decimal(10, 2)
+  is_shot_enabled     Boolean      @default(false)
+  shots_per_bottle    Int          @default(0)
+  shot_selling_price  Decimal      @default(0) @db.Decimal(10, 2)
 
   categoryId String
   category   Category @relation(fields: [categoryId], references: [id])
@@ -73,6 +81,8 @@ model Product {
   // Inventory movements
   inventoryRecords Inventory[]
   bottleReturns    BottleReturn[]
+  shotBottles      ShotBottle[]
+  shotSales        BillShotItem[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -138,6 +148,7 @@ model Bill {
   // Relations
   inventoryRecords Inventory[]
   bottleReturns    BottleReturn[]
+  shotItems        BillShotItem[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -163,4 +174,48 @@ model BottleReturn {
   @@map("bottle_returns")
   @@index([billId])
   @@index([productId])
+}
+
+model ShotBottle {
+  id               String           @id @default(uuid())
+  productId        String
+  shots_per_bottle Int
+  shots_sold       Int              @default(0)
+  status           ShotBottleStatus @default(OPEN)
+  openedAt         DateTime         @default(now())
+  completedAt      DateTime?
+  completedBy      String?
+  notes            String?
+
+  product   Product        @relation(fields: [productId], references: [id])
+  shotItems BillShotItem[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("shot_bottles")
+  @@index([productId, status])
+  @@index([status, openedAt(sort: Desc)])
+}
+
+model BillShotItem {
+  id           String  @id @default(uuid())
+  billId       String
+  productId    String
+  shotBottleId String
+  quantity     Int
+  shot_price   Decimal @db.Decimal(10, 2)
+  total_price  Decimal @db.Decimal(10, 2)
+
+  bill       Bill       @relation(fields: [billId], references: [id], onDelete: Cascade)
+  product    Product    @relation(fields: [productId], references: [id])
+  shotBottle ShotBottle @relation(fields: [shotBottleId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("bill_shot_items")
+  @@index([billId])
+  @@index([productId])
+  @@index([shotBottleId])
 }

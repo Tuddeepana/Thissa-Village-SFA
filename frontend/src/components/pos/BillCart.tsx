@@ -27,8 +27,8 @@ interface BillCartProps {
   discountRate: number;
   bottleReturnTotal: number;
   total: number;
-  onUpdateQuantity: (itemId: string, newQuantity: number) => void;
-  onRemoveItem: (itemId: string) => void;
+  onUpdateQuantity: (itemId: string, newQuantity: number, isShot?: boolean) => void;
+  onRemoveItem: (itemId: string, isShot?: boolean) => void;
   onAddBottleReturn: (product: Product) => void;
   onUpdateBottleReturnQuantity: (productId: string, newQuantity: number) => void;
   onUpdateBottleReturnPrice: (productId: string, newPrice: number) => void;
@@ -105,23 +105,33 @@ export function BillCart({
               No items added yet
             </div>
           ) : (
-            items.map((item) => (
+            items.map((item) => {
+              const unitPrice = item.isShot
+                ? (item.product.shotSellingPrice ?? item.product.price)
+                : item.product.price;
+              const isMaxBottleStock = !item.isShot && item.quantity >= item.product.stock;
+              return (
               <div
-                key={item.product.id}
+                key={`${item.product.id}-${item.isShot ? 'shot' : 'bottle'}`}
                 className="border rounded-lg p-2 md:p-3 space-y-1.5 md:space-y-2"
               >
                 <div className="flex justify-between items-start">
                   <div className="flex-1">
                     <div className="flex items-center gap-1.5 md:gap-2 mb-0.5 md:mb-1">
                       <h4 className="font-medium text-xs md:text-sm">{item.product.name}</h4>
+                      {item.isShot && (
+                        <Badge variant="secondary" className="text-[10px] px-1.5 py-0 bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                          SHOT
+                        </Badge>
+                      )}
                     </div>
                     <p className="text-[10px] md:text-xs text-muted-foreground">
-                      Rs. {item.product.price.toFixed(2)} each
+                      Rs. {unitPrice.toFixed(2)} {item.isShot ? "per shot" : "each"}
                     </p>
                   </div>
                   <DeleteButton
-                    onDelete={() => onRemoveItem(item.product.id)}
-                    itemName={item.product.name}
+                    onDelete={() => onRemoveItem(item.product.id, item.isShot)}
+                    itemName={item.isShot ? `${item.product.name} (Shot)` : item.product.name}
                   />
                 </div>
 
@@ -131,7 +141,7 @@ export function BillCart({
                       variant="outline"
                       size="sm"
                       onClick={() =>
-                        onUpdateQuantity(item.product.id, item.quantity - 1)
+                        onUpdateQuantity(item.product.id, item.quantity - 1, item.isShot)
                       }
                       disabled={item.quantity <= 1}
                       className="h-6 w-6 md:h-7 md:w-7 p-0"
@@ -145,9 +155,9 @@ export function BillCart({
                       variant="outline"
                       size="sm"
                       onClick={() =>
-                        onUpdateQuantity(item.product.id, item.quantity + 1)
+                        onUpdateQuantity(item.product.id, item.quantity + 1, item.isShot)
                       }
-                      disabled={item.quantity >= item.product.stock}
+                      disabled={isMaxBottleStock}
                       className="h-6 w-6 md:h-7 md:w-7 p-0"
                     >
                       <Plus className="h-2.5 w-2.5 md:h-3 md:w-3" />
@@ -158,11 +168,11 @@ export function BillCart({
                   </span>
                 </div>
 
-                {item.quantity >= item.product.stock && (
+                {isMaxBottleStock && (
                   <p className="text-[10px] md:text-xs text-red-500">Max stock reached</p>
                 )}
 
-                {item.product.isReturnable && (
+                {!item.isShot && item.product.isReturnable && (
                   <div className="pt-1 flex justify-end">
                     <Button
                       type="button"
@@ -177,7 +187,8 @@ export function BillCart({
                   </div>
                 )}
               </div>
-            ))
+              );
+            })
           )}
         </div>
 

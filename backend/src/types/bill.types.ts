@@ -32,6 +32,12 @@ export type BottleReturnInput = {
   unitReturnPrice: number | string;
 };
 
+export type BillShotItemInput = {
+  productId: string;
+  quantity: number;
+  shotPrice?: number | string;
+};
+
 export type BillItemInput = {
   productId: string;
   quantityMoved: number; // for bills, typically positive in UI; will be stored negative in inventory
@@ -54,6 +60,7 @@ export type BillCreateInput = {
 
 export type BillCreateWithItemsInput = BillCreateInput & {
   items: BillItemInput[];
+  shotItems?: BillShotItemInput[];
   bottleReturns?: BottleReturnInput[];
 };
 

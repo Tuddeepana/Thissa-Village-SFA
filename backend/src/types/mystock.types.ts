@@ -16,6 +16,9 @@ export type MyStockTableRow = {
   barcode?: string | null; // barcode from product
   isReturnable?: boolean;
   returnBottlePrice?: number;
+  isShotEnabled?: boolean;
+  shotsPerBottle?: number;
+  shotSellingPrice?: number;
   status: 'InStock' | 'LowStock' | 'OutOfStock';
   lastUpdatedAt: string | null;
 };

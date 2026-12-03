@@ -20,6 +20,9 @@ export const createProduct = async (payload: ProductCreateInput): Promise<Produc
       low_stock: payload.low_stock,
       is_returnable: payload.is_returnable ?? false,
       return_bottle_price: payload.is_returnable ? (payload.return_bottle_price ?? 0) : (payload.return_bottle_price ?? 0),
+      is_shot_enabled: payload.is_shot_enabled ?? false,
+      shots_per_bottle: payload.is_shot_enabled ? (payload.shots_per_bottle ?? 0) : (payload.shots_per_bottle ?? 0),
+      shot_selling_price: payload.is_shot_enabled ? (payload.shot_selling_price ?? 0) : (payload.shot_selling_price ?? 0),
       categoryId: payload.categoryId,
     },
   });
@@ -90,6 +93,9 @@ export const updateProduct = async (id: string, payload: ProductUpdateInput): Pr
       low_stock: payload.low_stock ?? undefined,
       is_returnable: payload.is_returnable ?? undefined,
       return_bottle_price: payload.return_bottle_price ?? undefined,
+      is_shot_enabled: payload.is_shot_enabled ?? undefined,
+      shots_per_bottle: payload.shots_per_bottle ?? undefined,
+      shot_selling_price: payload.shot_selling_price ?? undefined,
       categoryId: payload.categoryId ?? undefined,
     },
   });

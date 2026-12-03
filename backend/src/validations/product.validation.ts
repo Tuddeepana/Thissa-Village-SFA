@@ -17,6 +17,9 @@ export const createProductSchema = z.object({
   low_stock: z.number().int().nonnegative('Low stock must be >= 0'),
   is_returnable: z.boolean().optional(),
   return_bottle_price: decimalNumber.min(0, 'Return bottle price must be >= 0').optional(),
+  is_shot_enabled: z.boolean().optional(),
+  shots_per_bottle: z.coerce.number().int().min(0, 'Shots per bottle must be >= 0').optional(),
+  shot_selling_price: decimalNumber.min(0, 'Shot selling price must be >= 0').optional(),
   categoryId: z.string().uuid('Invalid category id'),
 });
 
@@ -31,6 +34,9 @@ export const updateProductSchema = z.object({
   low_stock: z.number().int().nonnegative('Low stock must be >= 0').optional(),
   is_returnable: z.boolean().optional(),
   return_bottle_price: decimalNumber.min(0, 'Return bottle price must be >= 0').optional(),
+  is_shot_enabled: z.boolean().optional(),
+  shots_per_bottle: z.coerce.number().int().min(0, 'Shots per bottle must be >= 0').optional(),
+  shot_selling_price: decimalNumber.min(0, 'Shot selling price must be >= 0').optional(),
   categoryId: z.string().uuid('Invalid category id').optional(),
 });
 

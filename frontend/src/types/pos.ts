@@ -10,6 +10,9 @@ export interface Product {
   bottleVolume?: string;
   isReturnable?: boolean;
   returnBottlePrice?: number;
+  isShotEnabled?: boolean;
+  shotsPerBottle?: number;
+  shotSellingPrice?: number;
   barcode?: string;
   image?: string;
   description?: string;
@@ -22,6 +25,7 @@ export interface BillItem {
   product: Product;
   quantity: number;
   subtotal: number;
+  isShot?: boolean;
 }
 
 export interface BottleReturnItem {

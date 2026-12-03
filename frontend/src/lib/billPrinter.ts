@@ -219,14 +219,17 @@ const buildBillBody = (bill: Bill, billNo: string | number, logoDataUrl: string)
       </tr>
     </thead>
     <tbody>
-      ${bill.items.map(item => `
+      ${bill.items.map(item => {
+        const unitPrice = item.isShot ? (item.product.shotSellingPrice ?? item.product.price) : item.product.price;
+        return `
       <tr>
-        <td class="col-name">${item.product.name}</td>
-        <td class="col-vol r">${(item as any).product?.bottleVolume ?? '-'}</td>
+        <td class="col-name">${item.product.name}${item.isShot ? ' (Shot)' : ''}</td>
+        <td class="col-vol r">${item.isShot ? 'SHOT' : ((item as any).product?.bottleVolume ?? '-')}</td>
         <td class="col-qty r">${item.quantity}</td>
-        <td class="col-price r">${item.product.price.toFixed(2)}</td>
+        <td class="col-price r">${unitPrice.toFixed(2)}</td>
         <td class="col-total r">${item.subtotal.toFixed(2)}</td>
-      </tr>`).join('')}
+      </tr>`;
+      }).join('')}
     </tbody>
   </table>
 
