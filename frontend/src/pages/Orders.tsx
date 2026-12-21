@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -48,13 +48,15 @@ import {
   Globe,
   Users,
   AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { formatSL } from "@/utils/dateUtils";
 import { toast } from "sonner";
 import { orderService } from "@/api/services/orderService";
 import api from "@/api/client";
 import { OrderStatus, OrderType } from "@/types/order.types";
-import type { Order, OrderStatus as OrderStatusType } from "@/types/order.types";
+import type { Order, OrderListSummary, OrderStatus as OrderStatusType } from "@/types/order.types";
 import type { MyStockResponse, MyStockTableRow } from "@/types/mystock";
 import { printBillNewWindow, getValidCustomerPhone } from "@/lib/billPrinter";
 import { printKotSlip } from "@/lib/kotPrinter";
@@ -65,10 +67,22 @@ import { serviceChargeService } from "@/api/services/serviceChargeService";
 import type { ServiceCharge } from "@/types/service-charge";
 import { AsyncProductCombobox } from "@/components/ui/async-product-combobox";
 
+const PAGE_SIZE = 10;
+
+const EMPTY_SUMMARY: OrderListSummary = {
+  PENDING: { count: 0, amount: 0 },
+  COMPLETED: { count: 0, amount: 0 },
+  CANCELLED: { count: 0, amount: 0 },
+};
+
 const Orders = () => {
   const [orders, setOrders] = useState<Order[]>([]);
+  const [summary, setSummary] = useState<OrderListSummary>(EMPTY_SUMMARY);
+  const [totalOrders, setTotalOrders] = useState(0);
+  const [currentPage, setCurrentPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("PENDING");
   const [orderTypeFilter, setOrderTypeFilter] = useState<string>("all");
   const [customerTypeFilter, setCustomerTypeFilter] = useState<string>("all");
@@ -112,27 +126,56 @@ const Orders = () => {
     terminalId: "T-001",
   };
 
-  // Fetch orders — always fetches ALL statuses so stat cards can compute
-  // per-status counts+amounts that respect the current orderType/customerType/date filters.
-  // Status filter is applied client-side in filteredOrders.
-  const fetchOrders = async () => {
-    setLoading(true);
-    try {
-      const queryParams: any = {
-        // No status filter — fetch all statuses so cards are accurate
-        order_type: orderTypeFilter !== "all" ? (orderTypeFilter as OrderType) : undefined,
-        customer_type: customerTypeFilter !== "all" ? (customerTypeFilter as 'local' | 'foreigner') : undefined,
-        pageSize: 500,
-      };
+  const totalPages = Math.max(1, Math.ceil(totalOrders / PAGE_SIZE));
 
-      const result = await orderService.listOrders(queryParams);
+  // Only the most recent request may update the list, so a slow earlier
+  // response can't overwrite the results of a newer filter or page.
+  const latestRequestId = useRef(0);
+
+  // Filtering, search, sorting and paging all happen on the server.
+  // `silent` refreshes the list in place, without the loading placeholder.
+  const fetchOrders = useCallback(async ({ silent = false }: { silent?: boolean } = {}) => {
+    const requestId = ++latestRequestId.current;
+    if (!silent) setLoading(true);
+    try {
+      const result = await orderService.listOrders({
+        status: statusFilter !== "all" ? (statusFilter as OrderStatusType) : undefined,
+        order_type: orderTypeFilter !== "all" ? (orderTypeFilter as OrderType) : undefined,
+        customer_type: customerTypeFilter !== "all" ? (customerTypeFilter as "local" | "foreigner") : undefined,
+        search: debouncedSearch || undefined,
+        page: currentPage,
+        pageSize: PAGE_SIZE,
+      });
+      if (requestId !== latestRequestId.current) return;
+
       setOrders(result.orders);
+      setSummary(result.summary);
+      setTotalOrders(result.total);
+      // The last order on the last page may have been completed or cancelled
+      if (currentPage > 1 && currentPage > result.totalPages) {
+        setCurrentPage(Math.max(1, result.totalPages));
+      }
     } catch (error) {
+      if (requestId !== latestRequestId.current) return;
       console.error("Failed to fetch orders", error);
       toast.error("Failed to load orders");
     } finally {
-      setLoading(false);
+      if (requestId === latestRequestId.current) setLoading(false);
     }
+  }, [statusFilter, orderTypeFilter, customerTypeFilter, debouncedSearch, currentPage]);
+
+  // Any filter change goes back to the first page
+  const changeStatusFilter = (value: string) => {
+    setStatusFilter(value);
+    setCurrentPage(1);
+  };
+  const changeOrderTypeFilter = (value: string) => {
+    setOrderTypeFilter(value);
+    setCurrentPage(1);
+  };
+  const changeCustomerTypeFilter = (value: string) => {
+    setCustomerTypeFilter(value);
+    setCurrentPage(1);
   };
 
   // Fetch products for adding items
@@ -158,45 +201,22 @@ const Orders = () => {
 
   useEffect(() => {
     fetchOrders();
+  }, [fetchOrders]);
+
+  useEffect(() => {
     fetchProducts();
     fetchServiceCharge();
-  // statusFilter intentionally excluded — it is applied client-side so no re-fetch needed
-  }, [orderTypeFilter, customerTypeFilter]);
+  }, []);
 
-  // Filter orders: apply status filter client-side + search query
-  const filteredOrders = useMemo(() => {
-    const filtered = orders.filter((order) => {
-      const matchesStatus = statusFilter === "all" || order.status === statusFilter;
-      const matchesSearch =
-        order.order_number.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        order.customer_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        order.customer_phone.includes(searchQuery);
-      return matchesStatus && matchesSearch;
-    });
-
-    // Sort: PENDING status first, then by creation time (newest first)
-    return filtered.sort((a, b) => {
-      if (a.status === OrderStatus.PENDING && b.status !== OrderStatus.PENDING) return -1;
-      if (a.status !== OrderStatus.PENDING && b.status === OrderStatus.PENDING) return 1;
-      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-    });
-  }, [orders, searchQuery, statusFilter]);
-
-  // Per-status stats derived from the full orders list (already filtered by orderType/customerType/date)
-  const pendingStats = useMemo(() => {
-    const list = orders.filter(o => o.status === OrderStatus.PENDING);
-    return { count: list.length, amount: list.reduce((s, o) => s + o.total, 0) };
-  }, [orders]);
-
-  const completedStats = useMemo(() => {
-    const list = orders.filter(o => o.status === OrderStatus.COMPLETED);
-    return { count: list.length, amount: list.reduce((s, o) => s + o.total, 0) };
-  }, [orders]);
-
-  const cancelledStats = useMemo(() => {
-    const list = orders.filter(o => o.status === OrderStatus.CANCELLED);
-    return { count: list.length, amount: list.reduce((s, o) => s + o.total, 0) };
-  }, [orders]);
+  useEffect(() => {
+    const search = searchQuery.trim();
+    if (search === debouncedSearch) return;
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+      setCurrentPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery, debouncedSearch]);
 
   // Calculate service charge for selected order (for display in view dialog)
   const selectedOrderServiceCharge = useMemo(() => {
@@ -257,7 +277,7 @@ const Orders = () => {
         ],
       });
 
-      setOrders(orders.map((o) => (o.id === updatedOrder.id ? updatedOrder : o)));
+      fetchOrders({ silent: true });
       setSelectedOrder(updatedOrder);
       setIsAddItemDialogOpen(false);
       setSelectedProductId("");
@@ -278,7 +298,7 @@ const Orders = () => {
 
     try {
       const updatedOrder = await orderService.deleteItemFromOrder(selectedOrder.id, itemId);
-      setOrders(orders.map((o) => (o.id === updatedOrder.id ? updatedOrder : o)));
+      fetchOrders({ silent: true });
       setSelectedOrder(updatedOrder);
       setDeleteConfirmItem(null);
       toast.success("Item removed from order");
@@ -305,7 +325,7 @@ const Orders = () => {
     setUpdatingItemId(itemId);
     try {
       const updatedOrder = await orderService.updateOrderItemQuantity(selectedOrder.id, itemId, newQuantity);
-      setOrders(orders.map((o) => (o.id === updatedOrder.id ? updatedOrder : o)));
+      fetchOrders({ silent: true });
       setSelectedOrder(updatedOrder);
     } catch (error: any) {
       console.error("Failed to update item quantity", error);
@@ -390,7 +410,7 @@ const Orders = () => {
     if (newStatus === OrderStatus.CANCELLED) setIsCancellingOrder(true);
     try {
       const updatedOrder = await orderService.updateOrderStatus(orderId, { status: newStatus });
-      setOrders(orders.map((o) => (o.id === orderId ? updatedOrder : o)));
+      fetchOrders({ silent: true });
       if (selectedOrder?.id === orderId) {
         setSelectedOrder(updatedOrder);
       }
@@ -616,34 +636,34 @@ const Orders = () => {
 
       {/* Stats Cards */}
       <div className="grid grid-cols-3 gap-4">
-        <Card className={`cursor-pointer transition-all ${statusFilter === "PENDING" ? "ring-2 ring-yellow-400" : ""}`} onClick={() => setStatusFilter(statusFilter === "PENDING" ? "all" : "PENDING")}>
+        <Card className={`cursor-pointer transition-all ${statusFilter === "PENDING" ? "ring-2 ring-yellow-400" : ""}`} onClick={() => changeStatusFilter(statusFilter === "PENDING" ? "all" : "PENDING")}>
           <CardHeader className="p-4 pb-1 flex flex-row items-center justify-between space-y-0">
             <CardTitle className="text-sm font-medium text-yellow-600">Pending</CardTitle>
             <span className="text-xs text-muted-foreground font-normal">{formatSL(new Date(), "MMM dd, yyyy")}</span>
           </CardHeader>
           <CardContent className="p-4 pt-0">
-            <div className="text-2xl font-bold">{pendingStats.count}</div>
-            <div className="text-xs text-muted-foreground mt-0.5">Rs. {pendingStats.amount.toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+            <div className="text-2xl font-bold">{summary.PENDING.count}</div>
+            <div className="text-xs text-muted-foreground mt-0.5">Rs. {summary.PENDING.amount.toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
           </CardContent>
         </Card>
-        <Card className={`cursor-pointer transition-all ${statusFilter === "COMPLETED" ? "ring-2 ring-green-400" : ""}`} onClick={() => setStatusFilter(statusFilter === "COMPLETED" ? "all" : "COMPLETED")}>
+        <Card className={`cursor-pointer transition-all ${statusFilter === "COMPLETED" ? "ring-2 ring-green-400" : ""}`} onClick={() => changeStatusFilter(statusFilter === "COMPLETED" ? "all" : "COMPLETED")}>
           <CardHeader className="p-4 pb-1 flex flex-row items-center justify-between space-y-0">
             <CardTitle className="text-sm font-medium text-green-600">Completed</CardTitle>
             <span className="text-xs text-muted-foreground font-normal">{formatSL(new Date(), "MMM dd, yyyy")}</span>
           </CardHeader>
           <CardContent className="p-4 pt-0">
-            <div className="text-2xl font-bold">{completedStats.count}</div>
-            <div className="text-xs text-muted-foreground mt-0.5">Rs. {completedStats.amount.toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+            <div className="text-2xl font-bold">{summary.COMPLETED.count}</div>
+            <div className="text-xs text-muted-foreground mt-0.5">Rs. {summary.COMPLETED.amount.toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
           </CardContent>
         </Card>
-        <Card className={`cursor-pointer transition-all ${statusFilter === "CANCELLED" ? "ring-2 ring-red-400" : ""}`} onClick={() => setStatusFilter(statusFilter === "CANCELLED" ? "all" : "CANCELLED")}>
+        <Card className={`cursor-pointer transition-all ${statusFilter === "CANCELLED" ? "ring-2 ring-red-400" : ""}`} onClick={() => changeStatusFilter(statusFilter === "CANCELLED" ? "all" : "CANCELLED")}>
           <CardHeader className="p-4 pb-1 flex flex-row items-center justify-between space-y-0">
             <CardTitle className="text-sm font-medium text-red-600">Cancelled</CardTitle>
             <span className="text-xs text-muted-foreground font-normal">{formatSL(new Date(), "MMM dd, yyyy")}</span>
           </CardHeader>
           <CardContent className="p-4 pt-0">
-            <div className="text-2xl font-bold">{cancelledStats.count}</div>
-            <div className="text-xs text-muted-foreground mt-0.5">Rs. {cancelledStats.amount.toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+            <div className="text-2xl font-bold">{summary.CANCELLED.count}</div>
+            <div className="text-xs text-muted-foreground mt-0.5">Rs. {summary.CANCELLED.amount.toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
           </CardContent>
         </Card>
       </div>
@@ -663,7 +683,7 @@ const Orders = () => {
                 />
               </div>
             </div>
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <Select value={statusFilter} onValueChange={changeStatusFilter}>
               <SelectTrigger className="w-full md:w-40">
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
@@ -674,7 +694,7 @@ const Orders = () => {
                 <SelectItem value="CANCELLED">Cancelled</SelectItem>
               </SelectContent>
             </Select>
-            <Select value={orderTypeFilter} onValueChange={setOrderTypeFilter}>
+            <Select value={orderTypeFilter} onValueChange={changeOrderTypeFilter}>
               <SelectTrigger className="w-full md:w-40">
                 <SelectValue placeholder="Order Type" />
               </SelectTrigger>
@@ -684,7 +704,7 @@ const Orders = () => {
                 <SelectItem value="TAKE_AWAY">Take Away</SelectItem>
               </SelectContent>
             </Select>
-            <Select value={customerTypeFilter} onValueChange={setCustomerTypeFilter}>
+            <Select value={customerTypeFilter} onValueChange={changeCustomerTypeFilter}>
               <SelectTrigger className="w-full md:w-40">
                 <SelectValue placeholder="Customer" />
               </SelectTrigger>
@@ -694,7 +714,7 @@ const Orders = () => {
                 <SelectItem value="foreigner">Foreigner</SelectItem>
               </SelectContent>
             </Select>
-            <Button variant="outline" onClick={() => { setSearchQuery(""); setStatusFilter("PENDING"); setOrderTypeFilter("all"); setCustomerTypeFilter("all"); fetchOrders(); }}>
+            <Button variant="outline" onClick={() => { setSearchQuery(""); setDebouncedSearch(""); changeStatusFilter("PENDING"); changeOrderTypeFilter("all"); changeCustomerTypeFilter("all"); fetchOrders(); }}>
               <RefreshCw className="h-4 w-4 mr-2" />
               Refresh
             </Button>
@@ -707,7 +727,7 @@ const Orders = () => {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <ClipboardList className="h-5 w-5" />
-            Active Orders ({filteredOrders.length})
+            Active Orders ({totalOrders})
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -731,14 +751,14 @@ const Orders = () => {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredOrders.length === 0 ? (
+                  {orders.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={10} className="text-center py-8 text-muted-foreground">
                         No orders found
                       </TableCell>
                     </TableRow>
                   ) : (
-                    filteredOrders.map((order) => (
+                    orders.map((order) => (
                       <TableRow key={order.id}>
                         <TableCell className="font-medium">{order.order_number}</TableCell>
                         <TableCell>
@@ -809,8 +829,106 @@ const Orders = () => {
               </Table>
             </div>
           )}
+          {/* Pagination */}
+          {totalPages > 1 && (
+            <div className="flex flex-col md:flex-row items-center justify-between gap-3 mt-4">
+              <div className="text-xs md:text-sm text-muted-foreground text-center md:text-left">
+                Showing {(currentPage - 1) * PAGE_SIZE + 1} to {Math.min(currentPage * PAGE_SIZE, totalOrders)} of {totalOrders} orders
+              </div>
+
+              {/* Mobile Pagination */}
+              <div className="flex md:hidden items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
+                  disabled={currentPage === 1}
+                  className="h-8"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </Button>
+                <span className="text-sm px-2">
+                  {currentPage} / {totalPages}
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
+                  disabled={currentPage === totalPages}
+                  className="h-8"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
+              </div>
+
+              {/* Desktop Pagination */}
+              <div className="hidden md:flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCurrentPage(1)}
+                  disabled={currentPage === 1}
+                >
+                  First
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
+                  disabled={currentPage === 1}
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                  Previous
+                </Button>
+                <div className="flex items-center gap-1">
+                  {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+                    let pageNum;
+                    if (totalPages <= 5) {
+                      pageNum = i + 1;
+                    } else if (currentPage <= 3) {
+                      pageNum = i + 1;
+                    } else if (currentPage >= totalPages - 2) {
+                      pageNum = totalPages - 4 + i;
+                    } else {
+                      pageNum = currentPage - 2 + i;
+                    }
+                    return (
+                      <Button
+                        key={pageNum}
+                        variant={currentPage === pageNum ? "default" : "outline"}
+                        size="sm"
+                        onClick={() => setCurrentPage(pageNum)}
+                        className="w-8 h-8 p-0"
+                      >
+                        {pageNum}
+                      </Button>
+                    );
+                  })}
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
+                  disabled={currentPage === totalPages}
+                >
+                  Next
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCurrentPage(totalPages)}
+                  disabled={currentPage === totalPages}
+                >
+                  Last
+                </Button>
+              </div>
+            </div>
+          )}
         </CardContent>
-      </Card>      {/* View Order Dialog */}
+      </Card>
+
+      {/* View Order Dialog */}
       <Dialog open={isViewDialogOpen} onOpenChange={setIsViewDialogOpen}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>

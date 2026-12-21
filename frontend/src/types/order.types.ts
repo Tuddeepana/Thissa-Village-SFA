@@ -85,14 +85,24 @@ export interface OrderListParams {
   customer_type?: 'local' | 'foreigner';
   customer_name?: string;
   table_number?: string;
+  search?: string;
   date_from?: string;
   date_to?: string;
   page?: number;
   pageSize?: number;
 }
 
+export interface OrderStatusSummary {
+  count: number;
+  amount: number;
+}
+
+export type OrderListSummary = Record<OrderStatus, OrderStatusSummary>;
+
 export interface OrderListResponse {
   orders: Order[];
+  /** Per-status totals for the current filters, ignoring status and search */
+  summary: OrderListSummary;
   total: number;
   page: number;
   pageSize: number;

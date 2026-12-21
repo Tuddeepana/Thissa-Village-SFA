@@ -46,6 +46,7 @@ export const listOrders = async (req: Request, res: Response) => {
     customer_type: validatedQuery.customer_type,
     customer_name: validatedQuery.customer_name,
     table_number: validatedQuery.table_number,
+    search: validatedQuery.search,
     date_from: validatedQuery.date_from ? new Date(validatedQuery.date_from) : undefined,
     date_to: validatedQuery.date_to ? new Date(validatedQuery.date_to) : undefined,
     page: validatedQuery.page,
