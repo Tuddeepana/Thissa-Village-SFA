@@ -63,12 +63,7 @@ export const orderQuerySchema = z.object({
   table_number: z.string().optional(),
   date_from: z.string().datetime().optional(),
   date_to: z.string().datetime().optional(),
-  page: z.union([z.string(), z.number()]).optional().transform((val) => {
-    if (typeof val === 'number') return val;
-    return val ? parseInt(val, 10) : 1;
-  }),
-  pageSize: z.union([z.string(), z.number()]).optional().transform((val) => {
-    if (typeof val === 'number') return val;
-    return val ? parseInt(val, 10) : 50;
-  }),
+  search: z.string().trim().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(500).default(50),
 });

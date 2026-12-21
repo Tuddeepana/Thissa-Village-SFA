@@ -7,6 +7,7 @@ import {
   AddItemsToOrderInput,
   UpdateOrderItemInput,
   OrderStatsDTO,
+  OrderListSummary,
   OrderStatus,
   OrderType,
 } from '../types/order.types';
@@ -96,17 +97,26 @@ export class OrderService {
     customer_type?: 'local' | 'foreigner';
     customer_name?: string;
     table_number?: string;
+    search?: string;
     date_from?: Date;
     date_to?: Date;
     page?: number;
     pageSize?: number;
-  }): Promise<{ orders: OrderDTO[]; total: number; page: number; pageSize: number; totalPages: number }> {
+  }): Promise<{
+    orders: OrderDTO[];
+    summary: OrderListSummary;
+    total: number;
+    page: number;
+    pageSize: number;
+    totalPages: number;
+  }> {
     const {
       status,
       order_type,
       customer_type,
       customer_name,
       table_number,
+      search,
       date_from,
       date_to,
       page = 1,
@@ -114,10 +124,6 @@ export class OrderService {
     } = params;
 
     const where: Prisma.OrderWhereInput = {};
-
-    if (status) {
-      where.status = status;
-    }
 
     if (order_type) {
       where.order_type = order_type;
@@ -148,21 +154,57 @@ export class OrderService {
       }
     }
 
+    // The summary feeds the per-status cards, so it ignores status and search
+    const summaryWhere: Prisma.OrderWhereInput = { ...where };
+
+    if (status) {
+      where.status = status;
+    }
+
+    if (search) {
+      where.OR = [
+        { order_number: { contains: search, mode: 'insensitive' } },
+        { customer_name: { contains: search, mode: 'insensitive' } },
+        { customer_phone: { contains: search } },
+      ];
+    }
+
     const skip = (page - 1) * pageSize;
 
-    const [orders, total] = await Promise.all([
+    const [orders, total, statusGroups] = await Promise.all([
       prisma.order.findMany({
         where,
         include: { items: true },
-        orderBy: { createdAt: 'desc' },
+        // PENDING is the first enum value, so open orders always lead the list.
+        // id breaks ties so rows never repeat or go missing between pages.
+        orderBy: [{ status: 'asc' }, { createdAt: 'desc' }, { id: 'asc' }],
         skip,
         take: pageSize,
       }),
       prisma.order.count({ where }),
+      prisma.order.groupBy({
+        by: ['status'],
+        where: summaryWhere,
+        _count: { _all: true },
+        _sum: { total: true },
+      }),
     ]);
+
+    const summary: OrderListSummary = {
+      PENDING: { count: 0, amount: 0 },
+      COMPLETED: { count: 0, amount: 0 },
+      CANCELLED: { count: 0, amount: 0 },
+    };
+    for (const group of statusGroups) {
+      summary[group.status] = {
+        count: group._count._all,
+        amount: Number(group._sum.total ?? 0),
+      };
+    }
 
     return {
       orders: orders.map(this.mapToDTO),
+      summary,
       total,
       page,
       pageSize,

@@ -84,6 +84,13 @@ export interface UpdateOrderItemInput {
   quantity: number;
 }
 
+export interface OrderStatusSummary {
+  count: number;
+  amount: number;
+}
+
+export type OrderListSummary = Record<OrderStatus, OrderStatusSummary>;
+
 export interface OrderStatsDTO {
   pending: number;
   completed: number;
