@@ -33,8 +33,12 @@ export const updateProductSchema = z.object({
 export const productQuerySchema = z.object({
   page: z.string().optional().transform((v) => (v ? parseInt(v, 10) : undefined)),
   limit: z.string().optional().transform((v) => (v ? parseInt(v, 10) : undefined)),
-  search: z.string().optional(),
+  search: z.string().trim().optional(),
   categoryId: z.string().uuid('Invalid category id').optional(),
+  noPagination: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((v) => v === 'true'),
 });
 
 export type CreateProductInput = z.infer<typeof createProductSchema>;

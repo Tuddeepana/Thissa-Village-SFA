@@ -25,7 +25,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { useToast } from "@/hooks/use-toast";
 import { DeleteButton } from "@/components/common";
 import LocalLoader from "@/components/common/LocalLoader";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useDebounce } from "@/hooks/use-debounce";
 import { productService } from "@/api/services/productService";
 import { categoryService } from "@/api/services/categoryService";
 import { unitService } from "@/api/services/unitService";
@@ -44,9 +45,11 @@ type ProductListResult = {
 
 const Products = () => {
     const { toast } = useToast();
+    const queryClient = useQueryClient();
     const [products, setProducts] = useState<Product[]>([]);
     const [units, setUnits] = useState<Unit[]>([]);
     const [searchQuery, setSearchQuery] = useState("");
+    const debouncedSearch = useDebounce(searchQuery, 300);
     const [selectedCategory, setSelectedCategory] = useState<string | undefined>(undefined);
     const [selectedCategoryLabel, setSelectedCategoryLabel] = useState<string>("All categories");
     const [isAddSubmitting, setIsAddSubmitting] = useState(false);
@@ -84,6 +87,7 @@ const Products = () => {
             await productService.delete(id);
             toast({ title: "Deleted", description: "Product removed successfully" });
             refetchProducts();
+            queryClient.invalidateQueries(["products-combobox"]);
         } catch (e: any) {
             toast({ title: "Error", description: e?.response?.data?.message ?? "Failed to delete product" });
         }
@@ -137,6 +141,7 @@ const Products = () => {
             toast({ title: "Updated", description: "Product details updated" });
             cancelEditing();
             refetchProducts();
+            queryClient.invalidateQueries(["products-combobox"]);
         } catch (e: any) {
             toast({ title: "Error", description: e?.response?.data?.message ?? "Failed to update product" });
         }
@@ -169,11 +174,11 @@ const Products = () => {
 
     // Fetch products with pagination and filters
     const { data: productResult, refetch: refetchProducts, isFetching } = useQuery<ProductListResult, Error, ProductListResult>({
-        queryKey: ["products", { page: currentPage, limit: itemsPerPage, search: searchQuery, categoryId: selectedCategory }],
+        queryKey: ["products", { page: currentPage, limit: itemsPerPage, search: debouncedSearch, categoryId: selectedCategory }],
         queryFn: async () => productService.list({
             page: currentPage,
             limit: itemsPerPage,
-            search: searchQuery || undefined,
+            search: debouncedSearch.trim() || undefined,
             categoryId: selectedCategory || undefined,
         }),
         staleTime: 10_000,
@@ -241,6 +246,7 @@ const Products = () => {
             resetForm();
             setOpen(false);
             refetchProducts();
+            queryClient.invalidateQueries(["products-combobox"]);
         } catch (e: any) {
             toast({ title: "Error", description: e?.response?.data?.message ?? "Failed to add product" });
         } finally {

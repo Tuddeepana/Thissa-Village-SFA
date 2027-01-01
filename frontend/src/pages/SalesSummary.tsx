@@ -62,7 +62,7 @@ const SalesSummary = () => {
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const productsRes = await productService.list({ limit: 1000 }); // Fetch all products
+        const productsRes = await productService.list({ noPagination: true }); // Fetch all products
         setProducts(productsRes.items || []);
         setFilteredProducts(productsRes.items || []);
       } catch (err) {

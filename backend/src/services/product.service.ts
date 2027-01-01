@@ -46,14 +46,29 @@ export const getProductById = async (id: string): Promise<ProductDTO | null> => 
 };
 
 export const listProducts = async (query: PaginationQuery): Promise<PaginatedResult<ProductDTO>> => {
-  const page = query.page && query.page > 0 ? query.page : 1;
+  const useNoPagination = !!query.noPagination;
+  const page = useNoPagination ? 1 : (query.page && query.page > 0 ? query.page : 1);
   const limit = query.limit && query.limit > 0 ? query.limit : 10;
   const skip = (page - 1) * limit;
+
+  const searchTokens = (query.search ?? '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  const searchClauses = searchTokens.map((token) => ({
+    OR: [
+      { name: { contains: token, mode: 'insensitive' } },
+      { barcode: { contains: token, mode: 'insensitive' } },
+      { description: { contains: token, mode: 'insensitive' } },
+      { unit_type: { contains: token, mode: 'insensitive' } },
+    ],
+  }));
 
   const where: any = {
     AND: [
       { deletedAt: null },
-      query.search ? { name: { contains: query.search, mode: 'insensitive' } } : {},
+      ...searchClauses,
       query.categoryId ? { categoryId: query.categoryId } : {},
     ],
   };
@@ -61,9 +76,9 @@ export const listProducts = async (query: PaginationQuery): Promise<PaginatedRes
   const [data, total] = await Promise.all([
     (prisma as any).product.findMany({
       where,
-      skip,
-      take: limit,
-      orderBy: { createdAt: 'desc' },
+      skip: useNoPagination ? undefined : skip,
+      take: useNoPagination ? undefined : limit,
+      orderBy: useNoPagination ? { name: 'asc' } : { createdAt: 'desc' },
       include: { category: { select: { name: true } } },
     }),
     (prisma as any).product.count({ where }),
@@ -77,7 +92,7 @@ export const listProducts = async (query: PaginationQuery): Promise<PaginatedRes
     category: undefined,
   }));
 
-  return { data: mapped, page, limit, total };
+  return { data: mapped, page, limit: useNoPagination ? total : limit, total };
 };
 
 export const updateProduct = async (id: string, payload: ProductUpdateInput): Promise<ProductDTO> => {
