@@ -48,6 +48,7 @@ export type ProductListQuery = {
   limit?: number;
   search?: string;
   categoryId?: string;
+  noPagination?: boolean;
 };
 
 export type PaginatedResult<T> = {

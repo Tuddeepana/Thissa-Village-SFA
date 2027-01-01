@@ -24,8 +24,7 @@ import { CalendarIcon, Trash2 } from "lucide-react";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { Invoice } from "@/types/invoice";
-import { generateProducts } from "@/lib/productData";
-import { productService } from '@/api/services/productService';
+import { InvoiceProductCombobox } from "@/components/invoices/InvoiceProductCombobox";
 import api from '@/api/client';
 import type { Product } from '@/types/product.types';
 import { useToast } from "@/hooks/use-toast";
@@ -58,7 +57,7 @@ export function AddInvoiceDialog({ open, onOpenChange, onCreated, onUpdated, inv
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [items, setItems] = useState<ProductItem[]>([]);
-  const [selectedProductId, setSelectedProductId] = useState<string>("");
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [quantity, setQuantity] = useState<number>(1);
   // Discount entered by user as a percentage (0-100)
   const [discountPercent, setDiscountPercent] = useState<number>(0);
@@ -67,33 +66,12 @@ export function AddInvoiceDialog({ open, onOpenChange, onCreated, onUpdated, inv
   const [status, setStatus] = useState<'paid' | 'pending' | 'cancelled'>('pending');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const products = useMemo(() => generateProducts(), []);
-
-  const selectedProduct = useMemo(() => {
-    return products.find(p => p.id === selectedProductId) as unknown as Product | undefined;
-  }, [products, selectedProductId]);
-
-  // fetched products from backend
-  const [fetchedProducts, setFetchedProducts] = useState<Product[] | null>(null);
-
-  // unit price state (number)
-  const [unitPrice, setUnitPrice] = useState<number>(0);
-
-  // load products from API on mount
-  useMemo(() => {
-    let mounted = true;
-    (async () => {
-      try {
-        const res = await productService.list({ page: 1, limit: 100 });
-        if (!mounted) return;
-        setFetchedProducts(res.items ?? res.items ?? []);
-      } catch (err) {
-        // fallback to generateProducts
-        setFetchedProducts(generateProducts() as unknown as Product[]);
-      }
-    })();
-    return () => { mounted = false; };
-  }, []);
+  // unit price derived from selected product
+  const unitPrice = useMemo(() => {
+    if (!selectedProduct) return 0;
+    const cp = Number.parseFloat(String(selectedProduct.cost_price ?? 0));
+    return Number.isNaN(cp) ? 0 : cp;
+  }, [selectedProduct]);
 
   // populate form when invoiceToEdit changes
   useEffect(() => {
@@ -102,11 +80,11 @@ export function AddInvoiceDialog({ open, onOpenChange, onCreated, onUpdated, inv
       setDate(invoiceToEdit.date ?? new Date());
       setCustomerName(invoiceToEdit.customerName ?? "");
       setCustomerPhone(invoiceToEdit.customerPhone ?? "");
-  // invoiceToEdit.discount is stored as amount; convert to percent for UI
-  const invSubtotal = invoiceToEdit.subtotal ?? 0;
-  const invDiscountAmount = invoiceToEdit.discount ?? 0;
-  const computedPercent = invSubtotal > 0 ? (invDiscountAmount / invSubtotal) * 100 : 0;
-  setDiscountPercent(Number.isFinite(computedPercent) ? Number(computedPercent.toFixed(2)) : 0);
+      // invoiceToEdit.discount is stored as amount; convert to percent for UI
+      const invSubtotal = invoiceToEdit.subtotal ?? 0;
+      const invDiscountAmount = invoiceToEdit.discount ?? 0;
+      const computedPercent = invSubtotal > 0 ? (invDiscountAmount / invSubtotal) * 100 : 0;
+      setDiscountPercent(Number.isFinite(computedPercent) ? Number(computedPercent.toFixed(2)) : 0);
       setStatus(invoiceToEdit.status ?? 'pending');
       // map items
       const mappedItems: ProductItem[] = (invoiceToEdit.items || []).map(i => ({
@@ -120,20 +98,6 @@ export function AddInvoiceDialog({ open, onOpenChange, onCreated, onUpdated, inv
       setItems(mappedItems);
     }
   }, [invoiceToEdit]);
-
-  // choose source products: prefer fetchedProducts
-  const productOptions = fetchedProducts && fetchedProducts.length > 0 ? fetchedProducts : (products as unknown as Product[]);
-
-  // update unit price when selection changes
-  const effectiveSelectedProduct = productOptions.find(p => p.id === selectedProductId);
-  useMemo(() => {
-    if (effectiveSelectedProduct) {
-      const cp = Number.parseFloat(String(effectiveSelectedProduct.cost_price ?? 0));
-      setUnitPrice(Number.isNaN(cp) ? 0 : cp);
-    } else {
-      setUnitPrice(0);
-    }
-  }, [selectedProductId, fetchedProducts]);
 
   const subtotal = useMemo(() => {
     return items.reduce((sum, item) => sum + item.total, 0);
@@ -153,7 +117,7 @@ export function AddInvoiceDialog({ open, onOpenChange, onCreated, onUpdated, inv
   }, [subtotal, tax, discount]);
 
   const handleAddItem = () => {
-    const prod = effectiveSelectedProduct;
+    const prod = selectedProduct;
     if (prod && quantity > 0) {
       const existingItemIndex = items.findIndex(item => item.productId === prod.id);
       const price = unitPrice;
@@ -178,7 +142,7 @@ export function AddInvoiceDialog({ open, onOpenChange, onCreated, onUpdated, inv
         setItems([...items, newItem]);
       }
 
-      setSelectedProductId("");
+      setSelectedProduct(null);
       setQuantity(1);
     }
   };
@@ -210,7 +174,7 @@ export function AddInvoiceDialog({ open, onOpenChange, onCreated, onUpdated, inv
     setCustomerName("");
     setCustomerPhone("");
     setItems([]);
-    setSelectedProductId("");
+    setSelectedProduct(null);
     setQuantity(1);
     setDiscountPercent(0);
     setTaxRate(0);
@@ -346,23 +310,15 @@ export function AddInvoiceDialog({ open, onOpenChange, onCreated, onUpdated, inv
             <div className="grid gap-4">
               <div className="grid gap-2">
                 <Label htmlFor="product">Select Product</Label>
-                <Select
-                  value={selectedProductId}
-                  onValueChange={(val) => setSelectedProductId(val)}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Choose a product" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {productOptions.map((product) => (
-                      <SelectItem key={product.id} value={product.id}>
-                        {product.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <InvoiceProductCombobox
+                  value={selectedProduct?.id ?? ""}
+                  selectedProduct={selectedProduct}
+                  onValueChange={(_, product) => setSelectedProduct(product ?? null)}
+                  placeholder="Choose a product"
+                  searchPlaceholder="Search product by name, barcode, or unit..."
+                />
               </div>
-              {effectiveSelectedProduct && (
+              {selectedProduct && (
                 <div className="grid grid-cols-4 gap-4 items-center">
                   <div className="grid gap-2">
                     <Label>Unit Price</Label>
@@ -374,7 +330,7 @@ export function AddInvoiceDialog({ open, onOpenChange, onCreated, onUpdated, inv
                   <div className="grid gap-2">
                     <Label>Unit Type</Label>
                     <Input
-                      value={effectiveSelectedProduct.unit_type || "Piece"}
+                      value={selectedProduct.unit_type || "Piece"}
                       readOnly
                       className="bg-muted"
                     />

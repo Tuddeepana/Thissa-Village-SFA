@@ -185,6 +185,8 @@ model Product {
   updatedAt DateTime @updatedAt
   deletedAt DateTime?
 
+  @@index([deletedAt, name])
+  @@index([barcode])
   @@map("products")
 }
 

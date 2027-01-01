@@ -33,9 +33,14 @@ export const getMyStock = async (query: MyStockQuery): Promise<MyStockResponse> 
   let filterParamIdx = 1; // parameter index for filters only
 
   if (query.productName) {
-    filterClauses.push(`p."name" ILIKE $${filterParamIdx}`);
-    filterParams.push(`%${query.productName}%`);
-    filterParamIdx++;
+    const tokens = query.productName.trim().split(/\s+/).filter(Boolean);
+    for (const token of tokens) {
+      filterClauses.push(
+        `(p."name" ILIKE $${filterParamIdx} OR COALESCE(p."description", '') ILIKE $${filterParamIdx} OR COALESCE(p."barcode", '') ILIKE $${filterParamIdx})`
+      );
+      filterParams.push(`%${token}%`);
+      filterParamIdx++;
+    }
   }
 
   if (query.categoryId) {
